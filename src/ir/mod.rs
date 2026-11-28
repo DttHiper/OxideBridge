@@ -98,6 +98,7 @@ pub enum EnumVariantKind {
 #[derive(Debug, Clone, PartialEq)]
 pub struct ImplBlock {
     pub target: String,
+    pub template_params: Vec<String>,
     pub methods: Vec<FunctionDef>,
 }
 
@@ -170,6 +171,7 @@ pub enum Type {
     HashMap(Box<Type>, Box<Type>),
     BTreeMap(Box<Type>, Box<Type>),
     Option(Box<Type>),
+    Result(Box<Type>, Box<Type>),
     Ref { inner: Box<Type>, mutable: bool },
     RValRef(Box<Type>),
     RawPtr { inner: Box<Type>, mutable: bool },
@@ -282,6 +284,12 @@ pub enum Stmt {
         then_branch: Vec<Stmt>,
         else_branch: Option<Vec<Stmt>>,
     },
+    IfLet {
+        pattern: Pattern,
+        expr: Expr,
+        then_branch: Vec<Stmt>,
+        else_branch: Option<Vec<Stmt>>,
+    },
     While {
         cond: Expr,
         body: Vec<Stmt>,
@@ -371,11 +379,25 @@ pub enum Stmt {
         iterable: Expr,
         body: Vec<Stmt>,
     },
+    ForEnumerate {
+        idx_var: String,
+        val_var: String,
+        iterable: Expr,
+        body: Vec<Stmt>,
+    },
+    ForRangeRev {
+        var: String,
+        start: Expr,
+        end: Expr,
+        inclusive: bool,
+        body: Vec<Stmt>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct MatchArm {
     pub pattern: Pattern,
+    pub guard: Option<Expr>,
     pub body: Vec<Stmt>,
 }
 
@@ -391,13 +413,26 @@ pub enum Pattern {
         end: i64,
         inclusive: bool,
     },
+    CharRange {
+        start: char,
+        end: char,
+        inclusive: bool,
+    },
     EnumVariant {
         enum_name: Option<String>,
         variant: String,
         bindings: Vec<String>,
     },
+    StructVariant {
+        enum_name: Option<String>,
+        variant: String,
+        fields: Vec<(String, String)>,
+    },
     Some(String),
     None,
+    Ok(String),
+    Err(String),
+    Binding(String),
     Or(Vec<Pattern>),
 }
 
@@ -580,4 +615,27 @@ pub enum Expr {
         ty: Type,
         variant: Box<Expr>,
     },
+    UIntLit(u64, Type),
+    OkExpr(Box<Expr>),
+    ErrExpr(Box<Expr>),
+    Try(Box<Expr>),
+    StructVariantLit {
+        enum_name: String,
+        variant: String,
+        fields: Vec<(String, Expr)>,
+    },
+    MatchExpr {
+        expr: Box<Expr>,
+        arms: Vec<MatchArm>,
+    },
+    IfExpr {
+        cond: Box<Expr>,
+        then_branch: Vec<Stmt>,
+        else_branch: Vec<Stmt>,
+    },
+    ArrayLit {
+        elements: Vec<Expr>,
+        repeat: Option<(Box<Expr>, usize)>,
+    },
+    BoxNew(Box<Expr>),
 }

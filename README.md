@@ -10,7 +10,8 @@ Tek dosya **C++ ↔ Rust** çevirisinin yanı sıra çoklu dosya (`.h`, `.hpp`, 
 
 - **Sıfır Harici Bağımlılık**: Dönüştürücü motoru, gömülü HTTP sunucusu ve ZIP arşivleyici yalnızca Rust `std` ile yazılmıştır.
 - **Çift Yönlü Dönüşüm (C++20 ↔ Rust)**:
-  - Sınıflar, kalıtım, `virtual`/`override`, CRTP şablonları, operatör aşırı yükleme, akıllı işaretçiler (`unique_ptr`, `shared_ptr`), lambdalar, STL konteyner/algoritmaları (`vector`, `map`, `set`, `unordered_set`, `deque`, `stack`, `priority_queue`, `optional`, `variant`, `tuple`, `ostringstream`), korutinler (`co_yield`), C variadic argümanlar ve otomatik `mut` çıkarımı.
+  - **C++20 → Rust**: Sınıflar, kalıtım, `virtual`/`override`, CRTP şablonları, operatör aşırı yükleme, akıllı işaretçiler (`unique_ptr`, `shared_ptr`), lambdalar, STL konteyner/algoritmaları (`vector`, `map`, `set`, `unordered_set`, `deque`, `stack`, `priority_queue`, `optional`, `variant`, `tuple`, `ostringstream`), korutinler (`co_yield`), C variadic argümanlar ve otomatik `mut` çıkarımı.
+  - **Rust → C++20**: `Result<T, E>` ve `?` hata yayılımı, özyinelemeli `Box<T>` yapıları, jenerik `struct`/`impl`/`fn` şablonları, `closure` ve `fn(...)` işaretçileri, `BTreeSet` / `HashSet` / `VecDeque` / `BinaryHeap` / `BTreeMap`, `struct` enum varyantları, `match` guard'ları, aralık desenleri, sarmalayan (wrapping) bit işlemleri ve `type` takma adları.
 - **Çoklu Dosya C++ → Rust Crate**:
   - Yerel `#include "..."` grafiği, `#ifndef` / `#pragma once` guard, forward declaration ve döngüsel bağımlılık (`entity.h` ↔ `scene.h`) desteği.
   - Her `.cpp` dosyasını ayrı bir Rust modülüne ayırma, `static` fonksiyon izolasyonu, `extern` global / `inline` yardımcıların `src/common.rs` içinde toplanması ve tek tıkla **ZIP** dışa aktarma.

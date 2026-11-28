@@ -2244,6 +2244,7 @@ impl<'a> RustGen<'a> {
                     }
                 }
             }
+            Stmt::IfLet { .. } | Stmt::ForEnumerate { .. } | Stmt::ForRangeRev { .. } => {}
         }
     }
 
@@ -2396,13 +2397,32 @@ impl<'a> RustGen<'a> {
                 let dots = if *inclusive { "..=" } else { ".." };
                 format!("{}{}{}", start, dots, end)
             }
+            Pattern::CharRange {
+                start,
+                end,
+                inclusive,
+            } => {
+                let dots = if *inclusive { "..=" } else { ".." };
+                format!(
+                    "'{}'{}'{}'",
+                    escape_char_literal(*start),
+                    dots,
+                    escape_char_literal(*end)
+                )
+            }
             Pattern::Some(b) => format!("Some({})", sanitize_rust_ident(b)),
             Pattern::None => "None".to_string(),
+            Pattern::Ok(b) => format!("Ok({})", sanitize_rust_ident(b)),
+            Pattern::Err(b) => format!("Err({})", sanitize_rust_ident(b)),
+            Pattern::Binding(b) => sanitize_rust_ident(b),
             Pattern::Or(pats) => {
                 let parts: Vec<String> = pats.iter().map(|p| self.emit_pattern(p)).collect();
                 parts.join(" | ")
             }
             Pattern::EnumVariant {
+                enum_name, variant, ..
+            }
+            | Pattern::StructVariant {
                 enum_name, variant, ..
             } => {
                 let vname = sanitize_rust_ident(variant);
@@ -3239,6 +3259,15 @@ impl<'a> RustGen<'a> {
                     format!("{{ let __old = {}; {} {} 1; __old }}", t, t, op)
                 }
             }
+            Expr::UIntLit(n, _) => n.to_string(),
+            Expr::OkExpr(e) => format!("Ok({})", self.emit_expr(e)),
+            Expr::ErrExpr(e) => format!("Err({})", self.emit_expr(e)),
+            Expr::Try(e) => format!("{}?", self.emit_expr(e)),
+            Expr::BoxNew(e) => format!("Box::new({})", self.emit_expr(e)),
+            Expr::StructVariantLit { .. }
+            | Expr::MatchExpr { .. }
+            | Expr::IfExpr { .. }
+            | Expr::ArrayLit { .. } => "/* unsupported */".to_string(),
         }
     }
 
@@ -3645,6 +3674,11 @@ pub fn rust_type_with_poly(ty: &Type, poly_roots: &HashSet<String>) -> String {
             rust_type_with_poly(v, poly_roots)
         ),
         Type::Option(inner) => format!("Option<{}>", rust_type_with_poly(inner, poly_roots)),
+        Type::Result(ok, err) => format!(
+            "Result<{}, {}>",
+            rust_type_with_poly(ok, poly_roots),
+            rust_type_with_poly(err, poly_roots)
+        ),
         Type::Ref { inner, mutable } => {
             if *mutable {
                 format!("&mut {}", rust_type_with_poly(inner, poly_roots))
@@ -3850,6 +3884,8 @@ fn scan_stmts_uses(stmts: &[Stmt], needs: &mut RustUseNeeds) {
             | Stmt::ForRange { body, .. }
             | Stmt::ForEach { body, .. }
             | Stmt::ForEachKV { body, .. }
+            | Stmt::ForEnumerate { body, .. }
+            | Stmt::ForRangeRev { body, .. }
             | Stmt::ForCStyle { body, .. } => scan_stmts_uses(body, needs),
             Stmt::DuffSwitch { cases, .. } => {
                 for (_, stmts) in cases {

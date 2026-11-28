@@ -872,3 +872,44 @@ int main() {
         rep.error.unwrap_or_default()
     );
 }
+
+fn verify_rust_suite(dir_path: &str, expected_count: usize, label: &str) {
+    let dir = Path::new(dir_path);
+    let mut files: Vec<_> = fs::read_dir(dir)
+        .unwrap_or_else(|_| panic!("{} missing", dir_path))
+        .filter_map(|e| e.ok().map(|x| x.path()))
+        .filter(|p| p.extension().is_some_and(|e| e == "rs"))
+        .collect();
+    files.sort();
+    assert_eq!(files.len(), expected_count);
+
+    for path in files {
+        let src = fs::read_to_string(&path).unwrap();
+        let res = transpile(&src, Language::Rust, Language::Cpp)
+            .unwrap_or_else(|e| panic!("{} transpile failed for {:?}: {}", label, path, e));
+        let rep = verifier::verify_equivalence(&src, Language::Rust, &res.code, Language::Cpp);
+        assert!(
+            rep.success,
+            "{} E2E verify failed for {:?}:\n--- Generated C++20 ---\n{}\n--- Error ---\n{}",
+            label,
+            path,
+            res.code,
+            rep.error.unwrap_or_default()
+        );
+    }
+}
+
+#[test]
+fn test_all_rust_edge_cases() {
+    verify_rust_suite("examples/rust_edge_cases", 5, "Rust edge cases");
+}
+
+#[test]
+fn test_all_rust_advanced_stdlib() {
+    verify_rust_suite("examples/rust_advanced_stdlib", 5, "Rust advanced stdlib");
+}
+
+#[test]
+fn test_all_rust_stress_tests() {
+    verify_rust_suite("examples/rust_stress_tests", 5, "Rust stress tests");
+}

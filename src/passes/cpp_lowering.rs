@@ -461,6 +461,7 @@ pub fn lower_cpp_for_rust_with_structs(
                         emitted_impls.insert(sname.clone());
                         new_items.push(Item::Impl(ImplBlock {
                             target: sname,
+                            template_params: Vec::new(),
                             methods: ms,
                         }));
                     }
@@ -474,6 +475,7 @@ pub fn lower_cpp_for_rust_with_structs(
                     emitted_impls.insert(imp.target.clone());
                     new_items.push(Item::Impl(ImplBlock {
                         target: imp.target,
+                        template_params: imp.template_params,
                         methods: ms,
                     }));
                 }

@@ -11,6 +11,11 @@ struct HeaderNeeds {
     sstream: bool,
     string: bool,
     vector: bool,
+    array: bool,
+    set: bool,
+    unordered_set: bool,
+    deque: bool,
+    queue: bool,
     unordered_map: bool,
     map: bool,
     optional: bool,
@@ -20,9 +25,23 @@ struct HeaderNeeds {
     cstdint: bool,
     utility: bool,
     tuple: bool,
+    memory: bool,
+    functional: bool,
+    bit: bool,
+    cctype: bool,
+    numeric: bool,
     helper_vec_pop: bool,
     helper_map_get: bool,
     helper_fmt_vec: bool,
+    helper_box: bool,
+    helper_result: bool,
+    helper_make_array: bool,
+    helper_deque_pop_front: bool,
+    helper_pq: bool,
+    helper_vec_extra: bool,
+    helper_str_extra: bool,
+    helper_wrapping: bool,
+    helper_cmp: bool,
 }
 
 pub fn generate_cpp(program: &Program, syms: &SymbolTable) -> String {
@@ -46,14 +65,22 @@ pub fn generate_cpp(program: &Program, syms: &SymbolTable) -> String {
         }
     }
 
-    // Forward declarations for structs, enums, and free functions
+    // Forward declarations for structs, enums, and type aliases
     for item in &program.items {
         match item {
             Item::Struct(s) => {
+                if !s.template_params.is_empty() {
+                    let tps: Vec<String> = s
+                        .template_params
+                        .iter()
+                        .map(|t| format!("typename {}", sanitize_cpp_ident(t)))
+                        .collect();
+                    let _ = writeln!(out, "template <{}>", tps.join(", "));
+                }
                 let _ = writeln!(out, "struct {};", sanitize_cpp_ident(&s.name));
             }
             Item::Enum(e) => {
-                if syms.is_unit_only_enum(&e.name) {
+                if syms.is_unit_only_enum(&e.name) && !impls_by_target.contains_key(&e.name) {
                     let _ = writeln!(out, "enum class {};", sanitize_cpp_ident(&e.name));
                 } else {
                     let _ = writeln!(out, "struct {};", sanitize_cpp_ident(&e.name));
@@ -70,13 +97,31 @@ pub fn generate_cpp(program: &Program, syms: &SymbolTable) -> String {
         out.push('\n');
     }
 
+    // Type aliases
+    for item in &program.items {
+        if let Item::TypeAlias { name, ty } = item {
+            let _ = writeln!(
+                out,
+                "using {} = {};",
+                sanitize_cpp_ident(name),
+                cpp_type(ty)
+            );
+        }
+    }
+
     // Global constants
     for item in &program.items {
         if let Item::Const(c) = item {
             let gen = CppGen::new(syms);
+            let qual = if c.ty == Type::String {
+                "const"
+            } else {
+                "constexpr"
+            };
             let _ = writeln!(
                 out,
-                "constexpr {} {} = {};",
+                "{} {} {} = {};",
+                qual,
                 cpp_type(&c.ty),
                 sanitize_cpp_ident(&c.name),
                 gen.emit_expr(&c.value)
@@ -110,6 +155,14 @@ pub fn generate_cpp(program: &Program, syms: &SymbolTable) -> String {
     for item in &program.items {
         if let Item::Function(f) = item {
             if f.name != "main" {
+                if !f.template_params.is_empty() {
+                    let tps: Vec<String> = f
+                        .template_params
+                        .iter()
+                        .map(|t| format!("typename {}", sanitize_cpp_ident(t)))
+                        .collect();
+                    let _ = writeln!(out, "template <{}>", tps.join(", "));
+                }
                 let _ = writeln!(out, "{};", emit_fn_signature(f, false));
                 has_protos = true;
             }
@@ -122,6 +175,14 @@ pub fn generate_cpp(program: &Program, syms: &SymbolTable) -> String {
     // Free function definitions
     for item in &program.items {
         if let Item::Function(f) = item {
+            if f.name != "main" && !f.template_params.is_empty() {
+                let tps: Vec<String> = f
+                    .template_params
+                    .iter()
+                    .map(|t| format!("typename {}", sanitize_cpp_ident(t)))
+                    .collect();
+                let _ = writeln!(out, "template <{}>", tps.join(", "));
+            }
             emit_function(&mut out, f, None, syms, 0);
             out.push('\n');
         }
@@ -146,6 +207,21 @@ fn emit_includes(out: &mut String, needs: &HeaderNeeds) {
     }
     if needs.vector {
         headers.insert("<vector>");
+    }
+    if needs.array {
+        headers.insert("<array>");
+    }
+    if needs.set {
+        headers.insert("<set>");
+    }
+    if needs.unordered_set {
+        headers.insert("<unordered_set>");
+    }
+    if needs.deque {
+        headers.insert("<deque>");
+    }
+    if needs.queue {
+        headers.insert("<queue>");
     }
     if needs.unordered_map {
         headers.insert("<unordered_map>");
@@ -174,6 +250,21 @@ fn emit_includes(out: &mut String, needs: &HeaderNeeds) {
     if needs.tuple {
         headers.insert("<tuple>");
     }
+    if needs.memory {
+        headers.insert("<memory>");
+    }
+    if needs.functional {
+        headers.insert("<functional>");
+    }
+    if needs.bit {
+        headers.insert("<bit>");
+    }
+    if needs.cctype {
+        headers.insert("<cctype>");
+    }
+    if needs.numeric {
+        headers.insert("<numeric>");
+    }
     for h in headers {
         let _ = writeln!(out, "#include {}", h);
     }
@@ -181,10 +272,64 @@ fn emit_includes(out: &mut String, needs: &HeaderNeeds) {
 }
 
 fn emit_helpers(out: &mut String, needs: &HeaderNeeds) {
+    if needs.helper_box {
+        let _ = writeln!(
+            out,
+            "template <typename T>\nstruct OxideBox {{\n    std::shared_ptr<T> ptr;\n    OxideBox() = default;\n    explicit OxideBox(T val) : ptr(std::make_shared<T>(std::move(val))) {{}}\n    T& operator*() {{ return *ptr; }}\n    const T& operator*() const {{ return *ptr; }}\n    T* operator->() {{ return ptr.get(); }}\n    const T* operator->() const {{ return ptr.get(); }}\n    operator T&() {{ return *ptr; }}\n    operator const T&() const {{ return *ptr; }}\n    bool operator==(const OxideBox& o) const {{\n        if (ptr == o.ptr) return true;\n        if (!ptr || !o.ptr) return false;\n        return *ptr == *o.ptr;\n    }}\n}};\n"
+        );
+    }
+    if needs.helper_result {
+        let _ = writeln!(
+            out,
+            "template <typename T> struct OxideOkVal {{ T val; }};\ntemplate <typename E> struct OxideErrVal {{ E val; }};\ntemplate <typename T> static inline OxideOkVal<std::decay_t<T>> oxide_ok(T&& v) {{ return {{std::forward<T>(v)}}; }}\ntemplate <typename E> static inline OxideErrVal<std::decay_t<E>> oxide_err(E&& e) {{ return {{std::forward<E>(e)}}; }}\ntemplate <typename T, typename E>\nstruct OxideResult {{\n    std::variant<T, E> data;\n    template <typename U> OxideResult(OxideOkVal<U>&& ok) : data(std::in_place_index<0>, std::move(ok.val)) {{}}\n    template <typename U> OxideResult(const OxideOkVal<U>& ok) : data(std::in_place_index<0>, ok.val) {{}}\n    template <typename U> OxideResult(OxideErrVal<U>&& err) : data(std::in_place_index<1>, std::move(err.val)) {{}}\n    template <typename U> OxideResult(const OxideErrVal<U>& err) : data(std::in_place_index<1>, err.val) {{}}\n    bool is_ok() const {{ return data.index() == 0; }}\n    bool is_err() const {{ return data.index() == 1; }}\n    const T& unwrap() const {{ return std::get<0>(data); }}\n    T& unwrap() {{ return std::get<0>(data); }}\n    const T& value() const {{ return std::get<0>(data); }}\n    T& value() {{ return std::get<0>(data); }}\n    const E& unwrap_err() const {{ return std::get<1>(data); }}\n    template <typename U> T unwrap_or(U&& def) const {{ return is_ok() ? std::get<0>(data) : static_cast<T>(std::forward<U>(def)); }}\n    template <typename U> T value_or(U&& def) const {{ return unwrap_or(std::forward<U>(def)); }}\n    template <typename F> T unwrap_or_else(F&& f) const {{ return is_ok() ? std::get<0>(data) : f(std::get<1>(data)); }}\n    bool operator==(const OxideResult&) const = default;\n}};\n"
+        );
+    }
+    if needs.helper_make_array {
+        let _ = writeln!(
+            out,
+            "template <typename T, size_t N>\nstatic inline std::array<T, N> oxide_make_array(const T& val) {{\n    std::array<T, N> arr{{}};\n    arr.fill(val);\n    return arr;\n}}\n"
+        );
+    }
     if needs.helper_vec_pop {
         let _ = writeln!(
             out,
-            "template <typename T>\nstatic inline std::optional<T> oxide_vec_pop(std::vector<T>& v) {{\n    if (v.empty()) return std::nullopt;\n    T val = std::move(v.back());\n    v.pop_back();\n    return val;\n}}\n"
+            "template <typename C>\nstatic inline auto oxide_vec_pop(C& v) -> std::optional<typename C::value_type> {{\n    if (v.empty()) return std::nullopt;\n    auto val = std::move(v.back());\n    v.pop_back();\n    return val;\n}}\n"
+        );
+    }
+    if needs.helper_deque_pop_front {
+        let _ = writeln!(
+            out,
+            "template <typename T>\nstatic inline std::optional<T> oxide_deque_pop_front(std::deque<T>& d) {{\n    if (d.empty()) return std::nullopt;\n    T val = std::move(d.front());\n    d.pop_front();\n    return val;\n}}\n"
+        );
+    }
+    if needs.helper_pq {
+        let _ = writeln!(
+            out,
+            "template <typename T>\nstatic inline std::optional<T> oxide_pq_pop(std::priority_queue<T>& pq) {{\n    if (pq.empty()) return std::nullopt;\n    T val = pq.top();\n    pq.pop();\n    return val;\n}}\ntemplate <typename T>\nstatic inline std::optional<T> oxide_pq_peek(const std::priority_queue<T>& pq) {{\n    if (pq.empty()) return std::nullopt;\n    return pq.top();\n}}\n"
+        );
+    }
+    if needs.helper_vec_extra {
+        let _ = writeln!(
+            out,
+            "template <typename T>\nstatic inline T oxide_vec_remove(std::vector<T>& v, size_t idx) {{\n    T val = std::move(v[idx]);\n    v.erase(v.begin() + static_cast<ptrdiff_t>(idx));\n    return val;\n}}\ntemplate <typename C>\nstatic inline auto oxide_vec_first(const C& v) -> std::optional<typename C::value_type> {{\n    if (v.empty()) return std::nullopt;\n    return v.front();\n}}\ntemplate <typename C>\nstatic inline auto oxide_vec_last(const C& v) -> std::optional<typename C::value_type> {{\n    if (v.empty()) return std::nullopt;\n    return v.back();\n}}\n"
+        );
+    }
+    if needs.helper_str_extra {
+        let _ = writeln!(
+            out,
+            "static inline std::vector<uint8_t> oxide_str_bytes(const std::string& s) {{\n    return std::vector<uint8_t>(s.begin(), s.end());\n}}\nstatic inline std::vector<std::string> oxide_str_split(const std::string& s, char delim) {{\n    std::vector<std::string> out;\n    std::string cur;\n    for (char c : s) {{\n        if (c == delim) {{ out.push_back(std::move(cur)); cur.clear(); }}\n        else {{ cur.push_back(c); }}\n    }}\n    out.push_back(std::move(cur));\n    return out;\n}}\nstatic inline std::vector<std::string> oxide_str_split(const std::string& s, const std::string& delim) {{\n    if (delim.size() == 1) return oxide_str_split(s, delim[0]);\n    std::vector<std::string> out;\n    size_t pos = 0;\n    while (true) {{\n        size_t next = s.find(delim, pos);\n        if (next == std::string::npos) {{ out.push_back(s.substr(pos)); break; }}\n        out.push_back(s.substr(pos, next - pos));\n        pos = next + delim.size();\n    }}\n    return out;\n}}\nstatic inline std::string oxide_str_trim(const std::string& s) {{\n    size_t a = 0;\n    while (a < s.size() && std::isspace(static_cast<unsigned char>(s[a]))) ++a;\n    size_t b = s.size();\n    while (b > a && std::isspace(static_cast<unsigned char>(s[b - 1]))) --b;\n    return s.substr(a, b - a);\n}}\nstatic inline std::string oxide_str_to_upper(std::string s) {{\n    for (char& c : s) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));\n    return s;\n}}\nstatic inline std::string oxide_str_to_lower(std::string s) {{\n    for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));\n    return s;\n}}\n"
+        );
+    }
+    if needs.helper_wrapping {
+        let _ = writeln!(
+            out,
+            "template <typename T, typename U>\nstatic inline T oxide_wrapping_add(T a, U b) {{\n    using UT = std::make_unsigned_t<T>;\n    return static_cast<T>(static_cast<UT>(a) + static_cast<UT>(b));\n}}\ntemplate <typename T, typename U>\nstatic inline T oxide_wrapping_sub(T a, U b) {{\n    using UT = std::make_unsigned_t<T>;\n    return static_cast<T>(static_cast<UT>(a) - static_cast<UT>(b));\n}}\ntemplate <typename T, typename U>\nstatic inline T oxide_wrapping_mul(T a, U b) {{\n    using UT = std::make_unsigned_t<T>;\n    return static_cast<T>(static_cast<UT>(a) * static_cast<UT>(b));\n}}\n"
+        );
+    }
+    if needs.helper_cmp {
+        let _ = writeln!(
+            out,
+            "template <typename T>\nstatic inline int32_t oxide_cmp(const T& a, const T& b) {{\n    if (a < b) return -1;\n    if (a > b) return 1;\n    return 0;\n}}\n"
         );
     }
     if needs.helper_map_get {
@@ -196,13 +341,21 @@ fn emit_helpers(out: &mut String, needs: &HeaderNeeds) {
     if needs.helper_fmt_vec {
         let _ = writeln!(
             out,
-            "template <typename T>\nstatic inline std::string oxide_fmt_vec(const std::vector<T>& v) {{\n    std::ostringstream oss;\n    oss << \"[\";\n    for (size_t i = 0; i < v.size(); ++i) {{\n        if (i > 0) oss << \", \";\n        oss << v[i];\n    }}\n    oss << \"]\";\n    return oss.str();\n}}\n"
+            "template <typename T>\nstatic inline std::string oxide_fmt_vec(const std::vector<T>& v) {{\n    std::ostringstream oss;\n    oss << \"[\";\n    for (size_t i = 0; i < v.size(); ++i) {{\n        if (i > 0) oss << \", \";\n        if constexpr (std::is_same_v<T, std::string>) {{ oss << '\"' << v[i] << '\"'; }}\n        else {{ oss << v[i]; }}\n    }}\n    oss << \"]\";\n    return oss.str();\n}}\n"
         );
     }
 }
 
 fn emit_struct(out: &mut String, s: &StructDef, methods: &[&FunctionDef], syms: &SymbolTable) {
     let sname = sanitize_cpp_ident(&s.name);
+    if !s.template_params.is_empty() {
+        let tps: Vec<String> = s
+            .template_params
+            .iter()
+            .map(|t| format!("typename {}", sanitize_cpp_ident(t)))
+            .collect();
+        let _ = writeln!(out, "template <{}>", tps.join(", "));
+    }
     let _ = writeln!(out, "struct {} {{", sname);
     for f in &s.fields {
         let _ = writeln!(out, "    {} {};", cpp_type(&f.ty), sanitize_cpp_ident(&f.name));
@@ -211,9 +364,35 @@ fn emit_struct(out: &mut String, s: &StructDef, methods: &[&FunctionDef], syms: 
         out.push('\n');
     }
     for m in methods {
+        if !m.template_params.is_empty() {
+            let tps: Vec<String> = m
+                .template_params
+                .iter()
+                .map(|t| format!("typename {}", sanitize_cpp_ident(t)))
+                .collect();
+            let _ = writeln!(out, "    template <{}>", tps.join(", "));
+        }
         emit_function(out, m, Some(&s.name), syms, 1);
     }
     let _ = writeln!(out, "}};\n");
+}
+
+fn type_supports_eq(ty: &Type) -> bool {
+    match ty {
+        Type::PriorityQueue(_) | Type::FnPtr { .. } | Type::FnType { .. } => false,
+        Type::Vec(i)
+        | Type::Option(i)
+        | Type::UniquePtr(i)
+        | Type::BTreeSet(i)
+        | Type::HashSet(i)
+        | Type::Deque(i)
+        | Type::Array(i, _) => type_supports_eq(i),
+        Type::Result(a, b) | Type::HashMap(a, b) | Type::BTreeMap(a, b) => {
+            type_supports_eq(a) && type_supports_eq(b)
+        }
+        Type::Tuple(ts) | Type::GenericNamed(_, ts) => ts.iter().all(type_supports_eq),
+        _ => true,
+    }
 }
 
 fn emit_enum(out: &mut String, e: &EnumDef, methods: &[&FunctionDef], syms: &SymbolTable) {
@@ -228,20 +407,34 @@ fn emit_enum(out: &mut String, e: &EnumDef, methods: &[&FunctionDef], syms: &Sym
         return;
     }
 
+    let can_eq = e.variants.iter().all(|v| match &v.fields {
+        EnumVariantKind::Unit => true,
+        EnumVariantKind::Tuple(tys) => tys.iter().all(type_supports_eq),
+        EnumVariantKind::Struct(fields) => fields.iter().all(|f| type_supports_eq(&f.ty)),
+    });
+
     // Tagged / data enum (or unit enum with methods) using std::variant
     let _ = writeln!(out, "struct {} {{", ename);
     let mut variant_types = Vec::new();
     for v in &e.variants {
         let vname = format!("V_{}", sanitize_cpp_ident(&v.name));
         variant_types.push(vname.clone());
+        let eq_line = if can_eq {
+            format!(" bool operator==(const {}&) const = default;", vname)
+        } else {
+            String::new()
+        };
         match &v.fields {
             EnumVariantKind::Unit => {
-                let _ = writeln!(out, "    struct {} {{}};", vname);
+                let _ = writeln!(out, "    struct {} {{{}}};", vname, eq_line);
             }
             EnumVariantKind::Tuple(tys) => {
                 let _ = writeln!(out, "    struct {} {{", vname);
                 for (i, t) in tys.iter().enumerate() {
                     let _ = writeln!(out, "        {} _{};", cpp_type(t), i);
+                }
+                if can_eq {
+                    let _ = writeln!(out, "        bool operator==(const {}&) const = default;", vname);
                 }
                 let _ = writeln!(out, "    }};");
             }
@@ -255,11 +448,17 @@ fn emit_enum(out: &mut String, e: &EnumDef, methods: &[&FunctionDef], syms: &Sym
                         sanitize_cpp_ident(&f.name)
                     );
                 }
+                if can_eq {
+                    let _ = writeln!(out, "        bool operator==(const {}&) const = default;", vname);
+                }
                 let _ = writeln!(out, "    }};");
             }
         }
     }
     let _ = writeln!(out, "    std::variant<{}> data;", variant_types.join(", "));
+    if can_eq {
+        let _ = writeln!(out, "    bool operator==(const {}&) const = default;", ename);
+    }
     out.push('\n');
 
     // Static factory constructors for each variant
@@ -355,6 +554,7 @@ fn emit_function(
     let pad = "    ".repeat(indent);
     let mut gen = CppGen::new(syms);
     gen.current_self = self_type.map(|s| s.to_string());
+    gen.current_return_type = Some(f.return_type.clone());
     for p in &f.params {
         if let Type::Ref { inner, .. } = &p.ty {
             gen.ref_params.insert(p.name.clone());
@@ -389,8 +589,10 @@ fn emit_function(
 struct CppGen<'a> {
     syms: &'a SymbolTable,
     current_self: Option<String>,
+    current_return_type: Option<Type>,
     ref_params: HashSet<String>,
     var_types: HashMap<String, Type>,
+    tmp_counter: usize,
 }
 
 impl<'a> CppGen<'a> {
@@ -398,23 +600,212 @@ impl<'a> CppGen<'a> {
         Self {
             syms,
             current_self: None,
+            current_return_type: None,
             ref_params: HashSet::new(),
             var_types: HashMap::new(),
+            tmp_counter: 0,
+        }
+    }
+
+    fn next_tmp(&mut self, prefix: &str) -> String {
+        self.tmp_counter += 1;
+        format!("{}_{}", prefix, self.tmp_counter)
+    }
+
+    fn hoist_try_in_expr(&mut self, out: &mut String, expr: &Expr, indent: usize) -> Expr {
+        match expr {
+            Expr::Try(inner) => {
+                let hoisted_inner = self.hoist_try_in_expr(out, inner, indent);
+                let inner_ty = self.infer_expr_type(&hoisted_inner);
+                let tmp = self.next_tmp("__try");
+                let pad = "    ".repeat(indent);
+                let _ = writeln!(out, "{}auto {} = {};", pad, tmp, self.emit_expr(&hoisted_inner));
+                let is_result = matches!(inner_ty, Some(Type::Result(_, _)))
+                    || matches!(self.current_return_type, Some(Type::Result(_, _)));
+                if is_result && !matches!(inner_ty, Some(Type::Option(_))) {
+                    let _ = writeln!(
+                        out,
+                        "{}if ({}.is_err()) return oxide_err(std::get<1>({}.data));",
+                        pad, tmp, tmp
+                    );
+                    Expr::MethodCall {
+                        receiver: Box::new(Expr::Ident(tmp)),
+                        method: "unwrap".to_string(),
+                        args: Vec::new(),
+                    }
+                } else {
+                    let _ = writeln!(
+                        out,
+                        "{}if (!{}.has_value()) return std::nullopt;",
+                        pad, tmp
+                    );
+                    Expr::MethodCall {
+                        receiver: Box::new(Expr::Ident(tmp)),
+                        method: "unwrap".to_string(),
+                        args: Vec::new(),
+                    }
+                }
+            }
+            Expr::Binary { op, left, right } => Expr::Binary {
+                op: *op,
+                left: Box::new(self.hoist_try_in_expr(out, left, indent)),
+                right: Box::new(self.hoist_try_in_expr(out, right, indent)),
+            },
+            Expr::Unary { op, operand } => Expr::Unary {
+                op: *op,
+                operand: Box::new(self.hoist_try_in_expr(out, operand, indent)),
+            },
+            Expr::Cast { expr: inner, ty } => Expr::Cast {
+                expr: Box::new(self.hoist_try_in_expr(out, inner, indent)),
+                ty: ty.clone(),
+            },
+            Expr::Call { func, args } => Expr::Call {
+                func: Box::new(self.hoist_try_in_expr(out, func, indent)),
+                args: args
+                    .iter()
+                    .map(|a| self.hoist_try_in_expr(out, a, indent))
+                    .collect(),
+            },
+            Expr::StaticCall { ty, method, args } => Expr::StaticCall {
+                ty: ty.clone(),
+                method: method.clone(),
+                args: args
+                    .iter()
+                    .map(|a| self.hoist_try_in_expr(out, a, indent))
+                    .collect(),
+            },
+            Expr::MethodCall {
+                receiver,
+                method,
+                args,
+            } => Expr::MethodCall {
+                receiver: Box::new(self.hoist_try_in_expr(out, receiver, indent)),
+                method: method.clone(),
+                args: args
+                    .iter()
+                    .map(|a| self.hoist_try_in_expr(out, a, indent))
+                    .collect(),
+            },
+            Expr::FieldAccess { object, field } => Expr::FieldAccess {
+                object: Box::new(self.hoist_try_in_expr(out, object, indent)),
+                field: field.clone(),
+            },
+            Expr::Index { object, index } => Expr::Index {
+                object: Box::new(self.hoist_try_in_expr(out, object, indent)),
+                index: Box::new(self.hoist_try_in_expr(out, index, indent)),
+            },
+            Expr::StructLit { name, fields } => Expr::StructLit {
+                name: name.clone(),
+                fields: fields
+                    .iter()
+                    .map(|(k, v)| (k.clone(), self.hoist_try_in_expr(out, v, indent)))
+                    .collect(),
+            },
+            Expr::StructVariantLit {
+                enum_name,
+                variant,
+                fields,
+            } => Expr::StructVariantLit {
+                enum_name: enum_name.clone(),
+                variant: variant.clone(),
+                fields: fields
+                    .iter()
+                    .map(|(k, v)| (k.clone(), self.hoist_try_in_expr(out, v, indent)))
+                    .collect(),
+            },
+            Expr::EnumVariant {
+                enum_name,
+                variant,
+                args,
+            } => Expr::EnumVariant {
+                enum_name: enum_name.clone(),
+                variant: variant.clone(),
+                args: args
+                    .iter()
+                    .map(|a| self.hoist_try_in_expr(out, a, indent))
+                    .collect(),
+            },
+            Expr::VecLit { elements, repeat } => Expr::VecLit {
+                elements: elements
+                    .iter()
+                    .map(|e| self.hoist_try_in_expr(out, e, indent))
+                    .collect(),
+                repeat: repeat.as_ref().map(|(v, c)| {
+                    (
+                        Box::new(self.hoist_try_in_expr(out, v, indent)),
+                        Box::new(self.hoist_try_in_expr(out, c, indent)),
+                    )
+                }),
+            },
+            Expr::TupleLit(elems) => Expr::TupleLit(
+                elems
+                    .iter()
+                    .map(|e| self.hoist_try_in_expr(out, e, indent))
+                    .collect(),
+            ),
+            Expr::SomeExpr(inner) => {
+                Expr::SomeExpr(Box::new(self.hoist_try_in_expr(out, inner, indent)))
+            }
+            Expr::OkExpr(inner) => {
+                Expr::OkExpr(Box::new(self.hoist_try_in_expr(out, inner, indent)))
+            }
+            Expr::ErrExpr(inner) => {
+                Expr::ErrExpr(Box::new(self.hoist_try_in_expr(out, inner, indent)))
+            }
+            Expr::BoxNew(inner) => {
+                Expr::BoxNew(Box::new(self.hoist_try_in_expr(out, inner, indent)))
+            }
+            Expr::Ternary {
+                cond,
+                then_expr,
+                else_expr,
+            } => Expr::Ternary {
+                cond: Box::new(self.hoist_try_in_expr(out, cond, indent)),
+                then_expr: Box::new(self.hoist_try_in_expr(out, then_expr, indent)),
+                else_expr: Box::new(self.hoist_try_in_expr(out, else_expr, indent)),
+            },
+            Expr::Format { format, args } => Expr::Format {
+                format: format.clone(),
+                args: args
+                    .iter()
+                    .map(|a| self.hoist_try_in_expr(out, a, indent))
+                    .collect(),
+            },
+            Expr::TupleGet { index, tuple } => Expr::TupleGet {
+                index: *index,
+                tuple: Box::new(self.hoist_try_in_expr(out, tuple, indent)),
+            },
+            other => other.clone(),
         }
     }
 
     fn infer_expr_type(&self, expr: &Expr) -> Option<Type> {
         match expr {
             Expr::IntLit(_) => Some(Type::I32),
+            Expr::UIntLit(_, ty) => Some(ty.clone()),
             Expr::FloatLit(_) => Some(Type::F64),
             Expr::BoolLit(_) => Some(Type::Bool),
             Expr::CharLit(_) => Some(Type::Char),
             Expr::StringLit(_) | Expr::Format { .. } => Some(Type::String),
             Expr::Ident(n) => self.var_types.get(n).cloned(),
+            Expr::SelfRef => self.current_self.as_ref().map(|s| Type::Named(s.clone())),
             Expr::Unary {
-                op: UnaryOp::Ref | UnaryOp::MutRef | UnaryOp::Deref,
+                op: UnaryOp::Ref | UnaryOp::MutRef,
                 operand,
             } => self.infer_expr_type(operand),
+            Expr::Unary {
+                op: UnaryOp::Deref,
+                operand,
+            } => match self.infer_expr_type(operand) {
+                Some(Type::UniquePtr(inner)) | Some(Type::RawPtr { inner, .. }) => Some(*inner),
+                other => other,
+            },
+            Expr::Binary { op, left, right } => match op {
+                BinOp::Eq | BinOp::Ne | BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge | BinOp::And | BinOp::Or => {
+                    Some(Type::Bool)
+                }
+                _ => self.infer_expr_type(left).or_else(|| self.infer_expr_type(right)),
+            },
             Expr::Cast { ty, .. } => Some(ty.clone()),
             Expr::VecLit { elements, repeat } => {
                 if let Some((val, _)) = repeat {
@@ -425,9 +816,51 @@ impl<'a> CppGen<'a> {
                     .and_then(|e| self.infer_expr_type(e))
                     .map(|t| Type::Vec(Box::new(t)))
             }
+            Expr::ArrayLit { elements, repeat } => {
+                if let Some((val, cnt)) = repeat {
+                    return self
+                        .infer_expr_type(val)
+                        .map(|t| Type::Array(Box::new(t), Some(*cnt)));
+                }
+                elements
+                    .first()
+                    .and_then(|e| self.infer_expr_type(e))
+                    .map(|t| Type::Array(Box::new(t), Some(elements.len())))
+            }
+            Expr::BoxNew(inner) => self.infer_expr_type(inner).map(|t| Type::UniquePtr(Box::new(t))),
+            Expr::OkExpr(inner) => self
+                .infer_expr_type(inner)
+                .map(|t| Type::Result(Box::new(t), Box::new(Type::String))),
+            Expr::ErrExpr(inner) => self
+                .infer_expr_type(inner)
+                .map(|e| Type::Result(Box::new(Type::Void), Box::new(e))),
+            Expr::Try(inner) => match self.infer_expr_type(inner) {
+                Some(Type::Result(ok, _)) => Some(*ok),
+                Some(Type::Option(ok)) => Some(*ok),
+                _ => None,
+            },
             Expr::StructLit { name, .. } => Some(Type::Named(name.clone())),
+            Expr::StructVariantLit { enum_name, .. } | Expr::EnumVariant { enum_name, .. } => {
+                Some(Type::Named(enum_name.clone()))
+            }
+            Expr::FieldAccess { object, field } => {
+                let obj_ty = match self.infer_expr_type(object) {
+                    Some(Type::UniquePtr(inner)) => Some(*inner),
+                    other => other,
+                };
+                if let Some(Type::Named(sname)) = obj_ty {
+                    if let Some(sdef) = self.syms.structs.get(&sname) {
+                        if let Some(f) = sdef.fields.iter().find(|f| f.name == *field) {
+                            return Some(f.ty.clone());
+                        }
+                    }
+                }
+                None
+            }
             Expr::Index { object, .. } => match self.infer_expr_type(object) {
-                Some(Type::Vec(inner)) => Some(*inner),
+                Some(Type::Vec(inner)) | Some(Type::Deque(inner)) | Some(Type::Array(inner, _)) => {
+                    Some(*inner)
+                }
                 Some(Type::HashMap(_, v)) | Some(Type::BTreeMap(_, v)) => Some(*v),
                 _ => None,
             },
@@ -437,10 +870,57 @@ impl<'a> CppGen<'a> {
                 if method == "len" || method == "size" {
                     return Some(Type::USize);
                 }
-                if method == "is_empty" || method == "empty" || method == "contains" || method == "contains_key" {
+                if matches!(
+                    method.as_str(),
+                    "is_empty"
+                        | "empty"
+                        | "contains"
+                        | "contains_key"
+                        | "is_some"
+                        | "is_none"
+                        | "is_ok"
+                        | "is_err"
+                        | "starts_with"
+                        | "ends_with"
+                ) {
                     return Some(Type::Bool);
                 }
-                if let Some(Type::Named(tname)) = self.infer_expr_type(receiver) {
+                if method == "unwrap" {
+                    match self.infer_expr_type(receiver) {
+                        Some(Type::Option(t)) | Some(Type::Result(t, _)) => return Some(*t),
+                        _ => {}
+                    }
+                }
+                if matches!(method.as_str(), "pop" | "pop_front" | "pop_back" | "peek" | "first" | "last") {
+                    match self.infer_expr_type(receiver) {
+                        Some(Type::Vec(t)) | Some(Type::Deque(t)) | Some(Type::PriorityQueue(t)) => {
+                            return Some(Type::Option(t))
+                        }
+                        _ => {}
+                    }
+                }
+                if method == "get" {
+                    match self.infer_expr_type(receiver) {
+                        Some(Type::HashMap(_, v)) | Some(Type::BTreeMap(_, v)) => {
+                            return Some(Type::Option(v))
+                        }
+                        _ => {}
+                    }
+                }
+                if method == "as_bytes" {
+                    return Some(Type::Vec(Box::new(Type::U8)));
+                }
+                if matches!(method.as_str(), "clone" | "to_vec" | "copied" | "cloned" | "collect") {
+                    return self.infer_expr_type(receiver);
+                }
+                if matches!(method.as_str(), "trim" | "to_uppercase" | "to_lowercase" | "to_string" | "chars") {
+                    return Some(Type::String);
+                }
+                let recv_ty = match self.infer_expr_type(receiver) {
+                    Some(Type::UniquePtr(inner)) => Some(*inner),
+                    other => other,
+                };
+                if let Some(Type::Named(tname)) = recv_ty {
                     if let Some(sig) = self.syms.methods.get(&(tname, method.clone())) {
                         return Some(sig.return_type.clone());
                     }
@@ -456,9 +936,13 @@ impl<'a> CppGen<'a> {
                 None
             }
             Expr::StaticCall { ty, method, .. } => {
+                let base_ty = ty.split('<').next().unwrap_or(ty);
+                if base_ty == "String" {
+                    return Some(Type::String);
+                }
                 self.syms
                     .methods
-                    .get(&(ty.clone(), method.clone()))
+                    .get(&(base_ty.to_string(), method.clone()))
                     .map(|sig| sig.return_type.clone())
             }
             Expr::SomeExpr(inner) => self.infer_expr_type(inner).map(|t| Type::Option(Box::new(t))),
@@ -482,7 +966,7 @@ impl<'a> CppGen<'a> {
                     self.var_types.insert(name.clone(), resolved_ty.clone());
                 }
 
-                // Special-case `Vec::new()`, `HashMap::new()`, `BTreeMap::new()`, `String::new()`
+                // Special-case `Vec::new()`, `HashMap::new()`, `BTreeMap::new()`, `BTreeSet::new()`, `HashSet::new()`, `VecDeque::new()`, `BinaryHeap::new()`, `String::new()`
                 if let Some(Expr::StaticCall {
                     ty: sty,
                     method,
@@ -491,7 +975,17 @@ impl<'a> CppGen<'a> {
                 {
                     if args.is_empty()
                         && method == "new"
-                        && matches!(sty.as_str(), "Vec" | "HashMap" | "BTreeMap" | "String")
+                        && matches!(
+                            sty.as_str(),
+                            "Vec"
+                                | "HashMap"
+                                | "BTreeMap"
+                                | "BTreeSet"
+                                | "HashSet"
+                                | "VecDeque"
+                                | "BinaryHeap"
+                                | "String"
+                        )
                     {
                         let decl_ty = if *ty != Type::Auto {
                             cpp_type(ty)
@@ -516,8 +1010,9 @@ impl<'a> CppGen<'a> {
 
                 match init {
                     Some(init_expr) => {
+                        let hoisted = self.hoist_try_in_expr(out, init_expr, indent);
                         let ty_str = cpp_type(ty);
-                        let val_str = self.emit_expr_with_hint(init_expr, Some(ty));
+                        let val_str = self.emit_expr_with_hint(&hoisted, Some(ty));
                         let _ = writeln!(out, "{}{} {} = {};", pad, ty_str, cname, val_str);
                     }
                     None => {
@@ -525,7 +1020,19 @@ impl<'a> CppGen<'a> {
                     }
                 }
             }
+            Stmt::StructuredBind { vars, init } => {
+                let hoisted = self.hoist_try_in_expr(out, init, indent);
+                let vnames: Vec<String> = vars.iter().map(|v| sanitize_cpp_ident(v)).collect();
+                let _ = writeln!(
+                    out,
+                    "{}auto [{}] = {};",
+                    pad,
+                    vnames.join(", "),
+                    self.emit_expr(&hoisted)
+                );
+            }
             Stmt::Assign { target, op, value } => {
+                let hoisted_val = self.hoist_try_in_expr(out, value, indent);
                 let op_str = match op {
                     AssignOp::Assign => "=",
                     AssignOp::AddAssign => "+=",
@@ -545,24 +1052,37 @@ impl<'a> CppGen<'a> {
                     pad,
                     self.emit_expr(target),
                     op_str,
-                    self.emit_expr(value)
+                    self.emit_expr(&hoisted_val)
                 );
             }
             Stmt::TailExpr(e) => {
                 if as_return {
-                    let _ = writeln!(out, "{}return {};", pad, self.emit_expr(e));
+                    if let Expr::MatchExpr { expr, arms } = e {
+                        self.emit_match(out, expr, arms, indent, true);
+                        return;
+                    }
+                }
+                let hoisted = self.hoist_try_in_expr(out, e, indent);
+                if as_return {
+                    let hint = self.current_return_type.clone();
+                    let val = self.emit_expr_with_hint(&hoisted, hint.as_ref());
+                    let _ = writeln!(out, "{}return {};", pad, val);
                 } else {
-                    let _ = writeln!(out, "{}{};", pad, self.emit_expr(e));
+                    let _ = writeln!(out, "{}{};", pad, self.emit_expr(&hoisted));
                 }
             }
             Stmt::ExprStmt(e) => {
-                let _ = writeln!(out, "{}{};", pad, self.emit_expr(e));
+                let hoisted = self.hoist_try_in_expr(out, e, indent);
+                let _ = writeln!(out, "{}{};", pad, self.emit_expr(&hoisted));
             }
             Stmt::Return(None) => {
                 let _ = writeln!(out, "{}return;", pad);
             }
             Stmt::Return(Some(e)) => {
-                let _ = writeln!(out, "{}return {};", pad, self.emit_expr(e));
+                let hoisted = self.hoist_try_in_expr(out, e, indent);
+                let hint = self.current_return_type.clone();
+                let val = self.emit_expr_with_hint(&hoisted, hint.as_ref());
+                let _ = writeln!(out, "{}return {};", pad, val);
             }
             Stmt::Break => {
                 let _ = writeln!(out, "{}break;", pad);
@@ -589,19 +1109,56 @@ impl<'a> CppGen<'a> {
                 then_branch,
                 else_branch,
             } => {
+                let hoisted = self.hoist_try_in_expr(out, expr, indent);
+                let opt_tmp = self.next_tmp("__opt");
                 let bname = sanitize_cpp_ident(binding);
+                if let Some(Type::Option(inner)) = self.infer_expr_type(&hoisted) {
+                    self.var_types.insert(binding.clone(), *inner);
+                }
                 let _ = writeln!(
                     out,
-                    "{}if (auto __opt = {}; __opt.has_value()) {{",
+                    "{}if (auto {} = {}; {}.has_value()) {{",
                     pad,
-                    self.emit_expr(expr)
+                    opt_tmp,
+                    self.emit_expr(&hoisted),
+                    opt_tmp
                 );
-                let _ = writeln!(out, "{}    auto {} = *__opt;", pad, bname);
+                let _ = writeln!(out, "{}    auto {} = {}.value();", pad, bname, opt_tmp);
+                let _ = writeln!(out, "{}    (void){};", pad, bname);
                 self.emit_block_stmts(out, then_branch, indent + 1, as_return);
                 if let Some(eb) = else_branch {
                     let _ = writeln!(out, "{}}} else {{", pad);
                     self.emit_block_stmts(out, eb, indent + 1, as_return);
                 }
+                let _ = writeln!(out, "{}}}", pad);
+            }
+            Stmt::IfLet {
+                pattern,
+                expr,
+                then_branch,
+                else_branch,
+            } => {
+                let hoisted = self.hoist_try_in_expr(out, expr, indent);
+                let tmp = self.next_tmp("__iflet");
+                let _ = writeln!(out, "{}{{", pad);
+                let inner_pad = "    ".repeat(indent + 1);
+                let _ = writeln!(
+                    out,
+                    "{}const auto& {} = {};",
+                    inner_pad,
+                    tmp,
+                    self.emit_expr(&hoisted)
+                );
+                let cond = self.emit_pattern_cond(&tmp, pattern);
+                let _ = writeln!(out, "{}if ({}) {{", inner_pad, cond);
+                let tmp_gen = self;
+                tmp_gen.emit_pattern_bindings(out, &tmp, pattern, indent + 2, &hoisted);
+                tmp_gen.emit_block_stmts(out, then_branch, indent + 2, as_return);
+                if let Some(eb) = else_branch {
+                    let _ = writeln!(out, "{}}} else {{", inner_pad);
+                    tmp_gen.emit_block_stmts(out, eb, indent + 2, as_return);
+                }
+                let _ = writeln!(out, "{}}}", inner_pad);
                 let _ = writeln!(out, "{}}}", pad);
             }
             Stmt::While { cond, body } => {
@@ -615,14 +1172,14 @@ impl<'a> CppGen<'a> {
                 body,
             } => {
                 let bname = sanitize_cpp_ident(binding);
-                let _ = writeln!(
-                    out,
-                    "{}while (true) {{",
-                    pad
-                );
-                let _ = writeln!(out, "{}    auto __opt = {};", pad, self.emit_expr(expr));
-                let _ = writeln!(out, "{}    if (!__opt.has_value()) break;", pad);
-                let _ = writeln!(out, "{}    auto {} = *__opt;", pad, bname);
+                let opt_tmp = self.next_tmp("__opt");
+                if let Some(Type::Option(inner)) = self.infer_expr_type(expr) {
+                    self.var_types.insert(binding.clone(), *inner);
+                }
+                let _ = writeln!(out, "{}while (true) {{", pad);
+                let _ = writeln!(out, "{}    auto {} = {};", pad, opt_tmp, self.emit_expr(expr));
+                let _ = writeln!(out, "{}    if (!{}.has_value()) break;", pad, opt_tmp);
+                let _ = writeln!(out, "{}    auto {} = {}.value();", pad, bname, opt_tmp);
                 self.emit_block_stmts(out, body, indent + 1, false);
                 let _ = writeln!(out, "{}}}", pad);
             }
@@ -636,8 +1193,8 @@ impl<'a> CppGen<'a> {
                 start,
                 end,
                 inclusive,
+                step,
                 body,
-                ..
             } => {
                 let vname = sanitize_cpp_ident(var);
                 let op = if *inclusive { "<=" } else { "<" };
@@ -647,9 +1204,13 @@ impl<'a> CppGen<'a> {
                     var.clone(),
                     if use_size_t { Type::USize } else { Type::I32 },
                 );
+                let step_expr = match step {
+                    Some(st) => format!("{} += {}", vname, self.emit_expr(st)),
+                    None => format!("++{}", vname),
+                };
                 let _ = writeln!(
                     out,
-                    "{}for ({} {} = {}; {} {} {}; ++{}) {{",
+                    "{}for ({} {} = {}; {} {} {}; {}) {{",
                     pad,
                     idx_ty,
                     vname,
@@ -657,6 +1218,33 @@ impl<'a> CppGen<'a> {
                     vname,
                     op,
                     self.emit_expr(end),
+                    step_expr
+                );
+                self.emit_block_stmts(out, body, indent + 1, false);
+                let _ = writeln!(out, "{}}}", pad);
+            }
+            Stmt::ForRangeRev {
+                var,
+                start,
+                end,
+                inclusive,
+                body,
+            } => {
+                let vname = sanitize_cpp_ident(var);
+                let init_expr = if *inclusive {
+                    format!("static_cast<ptrdiff_t>({})", self.emit_expr(end))
+                } else {
+                    format!("static_cast<ptrdiff_t>({}) - 1", self.emit_expr(end))
+                };
+                self.var_types.insert(var.clone(), Type::ISize);
+                let _ = writeln!(
+                    out,
+                    "{}for (ptrdiff_t {} = {}; {} >= static_cast<ptrdiff_t>({}); --{}) {{",
+                    pad,
+                    vname,
+                    init_expr,
+                    vname,
+                    self.emit_expr(start),
                     vname
                 );
                 self.emit_block_stmts(out, body, indent + 1, false);
@@ -670,6 +1258,19 @@ impl<'a> CppGen<'a> {
                 body,
             } => {
                 let vname = sanitize_cpp_ident(var);
+                match self.infer_expr_type(iterable) {
+                    Some(Type::Vec(inner))
+                    | Some(Type::Deque(inner))
+                    | Some(Type::BTreeSet(inner))
+                    | Some(Type::HashSet(inner))
+                    | Some(Type::Array(inner, _)) => {
+                        self.var_types.insert(var.clone(), *inner);
+                    }
+                    Some(Type::String) => {
+                        self.var_types.insert(var.clone(), Type::Char);
+                    }
+                    _ => {}
+                }
                 let qual = if *by_mut_ref {
                     "auto&"
                 } else if *by_ref {
@@ -684,6 +1285,68 @@ impl<'a> CppGen<'a> {
                     qual,
                     vname,
                     self.emit_expr(iterable)
+                );
+                self.emit_block_stmts(out, body, indent + 1, false);
+                let _ = writeln!(out, "{}}}", pad);
+            }
+            Stmt::ForEachKV {
+                k_var,
+                v_var,
+                iterable,
+                body,
+            } => {
+                if let Some(Type::HashMap(k, v)) | Some(Type::BTreeMap(k, v)) =
+                    self.infer_expr_type(iterable)
+                {
+                    self.var_types.insert(k_var.clone(), *k);
+                    self.var_types.insert(v_var.clone(), *v);
+                }
+                let _ = writeln!(
+                    out,
+                    "{}for (const auto& [{}, {}] : {}) {{",
+                    pad,
+                    sanitize_cpp_ident(k_var),
+                    sanitize_cpp_ident(v_var),
+                    self.emit_expr(iterable)
+                );
+                self.emit_block_stmts(out, body, indent + 1, false);
+                let _ = writeln!(out, "{}}}", pad);
+            }
+            Stmt::ForEnumerate {
+                idx_var,
+                val_var,
+                iterable,
+                body,
+            } => {
+                let idx_name = sanitize_cpp_ident(idx_var);
+                let val_name = sanitize_cpp_ident(val_var);
+                let cont_tmp = self.next_tmp("__enum_c");
+                self.var_types.insert(idx_var.clone(), Type::USize);
+                match self.infer_expr_type(iterable) {
+                    Some(Type::Vec(inner)) | Some(Type::Array(inner, _)) | Some(Type::Deque(inner)) => {
+                        self.var_types.insert(val_var.clone(), *inner);
+                    }
+                    Some(Type::String) => {
+                        self.var_types.insert(val_var.clone(), Type::Char);
+                    }
+                    _ => {}
+                }
+                let _ = writeln!(
+                    out,
+                    "{}const auto& {} = {};",
+                    pad,
+                    cont_tmp,
+                    self.emit_expr(iterable)
+                );
+                let _ = writeln!(
+                    out,
+                    "{}for (size_t {} = 0; {} < {}.size(); ++{}) {{",
+                    pad, idx_name, idx_name, cont_tmp, idx_name
+                );
+                let _ = writeln!(
+                    out,
+                    "{}    const auto& {} = {}[{}];",
+                    pad, val_name, cont_tmp, idx_name
                 );
                 self.emit_block_stmts(out, body, indent + 1, false);
                 let _ = writeln!(out, "{}}}", pad);
@@ -739,12 +1402,10 @@ impl<'a> CppGen<'a> {
             | Stmt::Block(_)
             | Stmt::DoWhile { .. }
             | Stmt::DuffSwitch { .. }
-            | Stmt::StructuredBind { .. }
             | Stmt::LockGuard { .. }
             | Stmt::StaticLocal { .. }
             | Stmt::CoYield(_)
-            | Stmt::VaListInit(_)
-            | Stmt::ForEachKV { .. } => {}
+            | Stmt::VaListInit(_) => {}
         }
     }
 
@@ -764,6 +1425,7 @@ impl<'a> CppGen<'a> {
 
     fn expr_uses_size(&self, expr: &Expr) -> bool {
         match expr {
+            Expr::UIntLit(_, Type::USize) => true,
             Expr::MethodCall { method, .. } => method == "len" || method == "size",
             Expr::Ident(name) => matches!(self.var_types.get(name), Some(Type::USize)),
             Expr::Binary { left, right, .. } => {
@@ -781,11 +1443,36 @@ impl<'a> CppGen<'a> {
         indent: usize,
         as_return: bool,
     ) {
+        let hoisted = self.hoist_try_in_expr(out, expr, indent);
         let pad = "    ".repeat(indent);
-        let scrutinee = self.emit_expr(expr);
+        let scrutinee = self.emit_expr(&hoisted);
         let _ = writeln!(out, "{}{{", pad);
         let inner_pad = "    ".repeat(indent + 1);
-        let _ = writeln!(out, "{}const auto& __match_val = {};", inner_pad, scrutinee);
+        let mval = self.next_tmp("__match_val");
+        let _ = writeln!(out, "{}const auto& {} = {};", inner_pad, mval, scrutinee);
+
+        let has_guards = arms.iter().any(|a| a.guard.is_some());
+        if has_guards {
+            let matched = self.next_tmp("__matched");
+            let _ = writeln!(out, "{}bool {} = false;", inner_pad, matched);
+            for arm in arms {
+                let cond = self.emit_pattern_cond(&mval, &arm.pattern);
+                let _ = writeln!(out, "{}if (!{} && ({})) {{", inner_pad, matched, cond);
+                self.emit_pattern_bindings(out, &mval, &arm.pattern, indent + 2, &hoisted);
+                if let Some(guard) = &arm.guard {
+                    let _ = writeln!(out, "{}    if ({}) {{", inner_pad, self.emit_expr(guard));
+                    let _ = writeln!(out, "{}        {} = true;", inner_pad, matched);
+                    self.emit_block_stmts(out, &arm.body, indent + 3, as_return);
+                    let _ = writeln!(out, "{}    }}", inner_pad);
+                } else {
+                    let _ = writeln!(out, "{}    {} = true;", inner_pad, matched);
+                    self.emit_block_stmts(out, &arm.body, indent + 2, as_return);
+                }
+                let _ = writeln!(out, "{}}}", inner_pad);
+            }
+            let _ = writeln!(out, "{}}}", pad);
+            return;
+        }
 
         let mut first = true;
         for arm in arms {
@@ -800,11 +1487,11 @@ impl<'a> CppGen<'a> {
                 break;
             }
 
-            let cond = self.emit_pattern_cond("__match_val", &arm.pattern);
+            let cond = self.emit_pattern_cond(&mval, &arm.pattern);
             let kw = if first { "if" } else { "else if" };
             first = false;
             let _ = writeln!(out, "{}{} ({}) {{", inner_pad, kw, cond);
-            self.emit_pattern_bindings(out, "__match_val", &arm.pattern, indent + 2);
+            self.emit_pattern_bindings(out, &mval, &arm.pattern, indent + 2, &hoisted);
             self.emit_block_stmts(out, &arm.body, indent + 2, as_return);
             let _ = writeln!(out, "{}}}", inner_pad);
         }
@@ -814,7 +1501,7 @@ impl<'a> CppGen<'a> {
 
     fn emit_pattern_cond(&self, var: &str, pat: &Pattern) -> String {
         match pat {
-            Pattern::Wildcard => "true".to_string(),
+            Pattern::Wildcard | Pattern::Binding(_) => "true".to_string(),
             Pattern::IntLit(n) => format!("{} == {}", var, n),
             Pattern::BoolLit(b) => format!("{} == {}", var, b),
             Pattern::CharLit(c) => format!("{} == '{}'", var, escape_char_literal(*c)),
@@ -827,8 +1514,25 @@ impl<'a> CppGen<'a> {
                 let cmp = if *inclusive { "<=" } else { "<" };
                 format!("({} >= {} && {} {} {})", var, start, var, cmp, end)
             }
+            Pattern::CharRange {
+                start,
+                end,
+                inclusive,
+            } => {
+                let cmp = if *inclusive { "<=" } else { "<" };
+                format!(
+                    "({} >= '{}' && {} {} '{}')",
+                    var,
+                    escape_char_literal(*start),
+                    var,
+                    cmp,
+                    escape_char_literal(*end)
+                )
+            }
             Pattern::Some(_) => format!("{}.has_value()", var),
             Pattern::None => format!("!{}.has_value()", var),
+            Pattern::Ok(_) => format!("{}.is_ok()", var),
+            Pattern::Err(_) => format!("{}.is_err()", var),
             Pattern::Or(pats) => {
                 let parts: Vec<String> = pats
                     .iter()
@@ -837,6 +1541,9 @@ impl<'a> CppGen<'a> {
                 format!("({})", parts.join(" || "))
             }
             Pattern::EnumVariant {
+                enum_name, variant, ..
+            }
+            | Pattern::StructVariant {
                 enum_name, variant, ..
             } => {
                 let vname = sanitize_cpp_ident(variant);
@@ -889,22 +1596,46 @@ impl<'a> CppGen<'a> {
     }
 
     fn emit_pattern_bindings(
-        &self,
+        &mut self,
         out: &mut String,
         var: &str,
         pat: &Pattern,
         indent: usize,
+        scrutinee: &Expr,
     ) {
         let pad = "    ".repeat(indent);
         match pat {
-            Pattern::Some(binding) => {
-                let _ = writeln!(
-                    out,
-                    "{}auto {} = *{}.value();",
-                    pad,
-                    sanitize_cpp_ident(binding),
-                    var
-                );
+            Pattern::Some(binding) if binding != "_" => {
+                if let Some(Type::Option(inner)) = self.infer_expr_type(scrutinee) {
+                    self.var_types.insert(binding.clone(), *inner);
+                }
+                let bname = sanitize_cpp_ident(binding);
+                let _ = writeln!(out, "{}auto {} = {}.value();", pad, bname, var);
+                let _ = writeln!(out, "{}(void){};", pad, bname);
+            }
+            Pattern::Ok(binding) if binding != "_" => {
+                if let Some(Type::Result(ok, _)) = self.infer_expr_type(scrutinee) {
+                    self.var_types.insert(binding.clone(), *ok);
+                }
+                let bname = sanitize_cpp_ident(binding);
+                let _ = writeln!(out, "{}auto {} = std::get<0>({}.data);", pad, bname, var);
+                let _ = writeln!(out, "{}(void){};", pad, bname);
+            }
+            Pattern::Err(binding) if binding != "_" => {
+                if let Some(Type::Result(_, err)) = self.infer_expr_type(scrutinee) {
+                    self.var_types.insert(binding.clone(), *err);
+                }
+                let bname = sanitize_cpp_ident(binding);
+                let _ = writeln!(out, "{}auto {} = std::get<1>({}.data);", pad, bname, var);
+                let _ = writeln!(out, "{}(void){};", pad, bname);
+            }
+            Pattern::Binding(binding) if binding != "_" => {
+                if let Some(t) = self.infer_expr_type(scrutinee) {
+                    self.var_types.insert(binding.clone(), t);
+                }
+                let bname = sanitize_cpp_ident(binding);
+                let _ = writeln!(out, "{}auto {} = {};", pad, bname, var);
+                let _ = writeln!(out, "{}(void){};", pad, bname);
             }
             Pattern::EnumVariant {
                 enum_name,
@@ -920,23 +1651,83 @@ impl<'a> CppGen<'a> {
                 });
                 if let Some(ename) = resolved_enum {
                     let vname = sanitize_cpp_ident(variant);
+                    let vtmp = self.next_tmp("__v");
                     let _ = writeln!(
                         out,
-                        "{}const auto& __v = std::get<{}::V_{}>({}.data);",
+                        "{}const auto& {} = std::get<{}::V_{}>({}.data);",
                         pad,
+                        vtmp,
                         sanitize_cpp_ident(&ename),
                         vname,
                         var
                     );
+                    let field_tys: Option<&[Type]> = self.syms.enums.get(&ename).and_then(|ed| {
+                        ed.variants.iter().find_map(|v| match &v.fields {
+                            EnumVariantKind::Tuple(tys) if v.name == *variant => Some(tys.as_slice()),
+                            _ => None,
+                        })
+                    });
                     for (idx, b) in bindings.iter().enumerate() {
                         if b != "_" {
+                            if let Some(tys) = field_tys {
+                                if let Some(ft) = tys.get(idx) {
+                                    self.var_types.insert(b.clone(), ft.clone());
+                                }
+                            }
+                            let bname = sanitize_cpp_ident(b);
+                            let _ = writeln!(out, "{}auto {} = {}._{};", pad, bname, vtmp, idx);
+                            let _ = writeln!(out, "{}(void){};", pad, bname);
+                        }
+                    }
+                }
+            }
+            Pattern::StructVariant {
+                enum_name,
+                variant,
+                fields,
+            } if !fields.is_empty() => {
+                let resolved_enum = enum_name.clone().or_else(|| {
+                    self.syms
+                        .enums
+                        .iter()
+                        .find(|(_, e)| e.variants.iter().any(|v| v.name == *variant))
+                        .map(|(n, _)| n.clone())
+                });
+                if let Some(ename) = resolved_enum {
+                    let vname = sanitize_cpp_ident(variant);
+                    let vtmp = self.next_tmp("__v");
+                    let _ = writeln!(
+                        out,
+                        "{}const auto& {} = std::get<{}::V_{}>({}.data);",
+                        pad,
+                        vtmp,
+                        sanitize_cpp_ident(&ename),
+                        vname,
+                        var
+                    );
+                    let sfields = self.syms.enums.get(&ename).and_then(|ed| {
+                        ed.variants.iter().find_map(|v| match &v.fields {
+                            EnumVariantKind::Struct(fs) if v.name == *variant => Some(fs.as_slice()),
+                            _ => None,
+                        })
+                    });
+                    for (fname, alias) in fields {
+                        if alias != "_" {
+                            if let Some(fs) = sfields {
+                                if let Some(fdef) = fs.iter().find(|f| f.name == *fname) {
+                                    self.var_types.insert(alias.clone(), fdef.ty.clone());
+                                }
+                            }
+                            let aname = sanitize_cpp_ident(alias);
                             let _ = writeln!(
                                 out,
-                                "{}auto {} = __v._{};",
+                                "{}auto {} = {}.{};",
                                 pad,
-                                sanitize_cpp_ident(b),
-                                idx
+                                aname,
+                                vtmp,
+                                sanitize_cpp_ident(fname)
                             );
+                            let _ = writeln!(out, "{}(void){};", pad, aname);
                         }
                     }
                 }
@@ -970,6 +1761,41 @@ impl<'a> CppGen<'a> {
                             parts.push(format!(
                                 "std::fixed << std::setprecision({}) << {} << std::defaultfloat",
                                 prec,
+                                self.emit_expr(&expr)
+                            ));
+                        }
+                        FmtChunk::Hex {
+                            upper,
+                            width,
+                            zero_pad,
+                            expr,
+                        } => {
+                            let mut chain = String::from("std::hex");
+                            if upper {
+                                chain.push_str(" << std::uppercase");
+                            }
+                            if let Some(w) = width {
+                                if zero_pad {
+                                    chain.push_str(" << std::setfill('0')");
+                                }
+                                chain.push_str(&format!(" << std::setw({})", w));
+                            }
+                            let e_str = self.emit_expr(&expr);
+                            let cast_expr = if matches!(self.infer_expr_type(&expr), Some(Type::U8) | Some(Type::I8)) {
+                                format!("static_cast<uint32_t>({})", e_str)
+                            } else {
+                                e_str
+                            };
+                            chain.push_str(&format!(
+                                " << {} << std::dec << std::nouppercase << std::setfill(' ')",
+                                cast_expr
+                            ));
+                            parts.push(chain);
+                        }
+                        FmtChunk::ZeroPad(width, expr) => {
+                            parts.push(format!(
+                                "std::setfill('0') << std::setw({}) << {} << std::setfill(' ')",
+                                width,
                                 self.emit_expr(&expr)
                             ));
                         }
@@ -1007,6 +1833,7 @@ impl<'a> CppGen<'a> {
     fn emit_expr_with_hint(&self, expr: &Expr, hint: Option<&Type>) -> String {
         match expr {
             Expr::IntLit(n) => n.to_string(),
+            Expr::UIntLit(n, ty) => format!("static_cast<{}>({}ULL)", cpp_type(ty), n),
             Expr::FloatLit(f) => {
                 let s = format!("{}", f);
                 if s.contains('.') || s.contains('e') || s.contains('E') {
@@ -1022,6 +1849,10 @@ impl<'a> CppGen<'a> {
             Expr::SelfRef => "(*this)".to_string(),
             Expr::NoneExpr => "std::nullopt".to_string(),
             Expr::SomeExpr(inner) => format!("std::make_optional({})", self.emit_expr(inner)),
+            Expr::OkExpr(inner) => format!("oxide_ok({})", self.emit_expr(inner)),
+            Expr::ErrExpr(inner) => format!("oxide_err({})", self.emit_expr(inner)),
+            Expr::BoxNew(inner) => format!("OxideBox({})", self.emit_expr(inner)),
+            Expr::Try(inner) => format!("{}.unwrap()", self.emit_expr(inner)),
             Expr::Binary { op, left, right } => {
                 let op_str = match op {
                     BinOp::Add => "+",
@@ -1047,9 +1878,24 @@ impl<'a> CppGen<'a> {
             }
             Expr::Unary { op, operand } => match op {
                 UnaryOp::Neg => format!("(-{})", self.emit_expr(operand)),
-                UnaryOp::Not => format!("(!{})", self.emit_expr(operand)),
+                UnaryOp::Not => {
+                    if self.infer_expr_type(operand).is_some_and(|t| t.is_integer()) {
+                        format!("(~{})", self.emit_expr(operand))
+                    } else {
+                        format!("(!{})", self.emit_expr(operand))
+                    }
+                }
                 UnaryOp::Ref | UnaryOp::MutRef => self.emit_expr(operand),
-                UnaryOp::Deref => self.emit_expr(operand),
+                UnaryOp::Deref => {
+                    if matches!(
+                        self.infer_expr_type(operand),
+                        Some(Type::UniquePtr(_)) | Some(Type::RawPtr { .. })
+                    ) {
+                        format!("(*{})", self.emit_expr(operand))
+                    } else {
+                        self.emit_expr(operand)
+                    }
+                }
             },
             Expr::Cast { expr: inner, ty } => {
                 format!("static_cast<{}>({})", cpp_type(ty), self.emit_expr(inner))
@@ -1071,16 +1917,23 @@ impl<'a> CppGen<'a> {
                 if resolved_ty == "String" && method == "new" && args.is_empty() {
                     return "std::string()".to_string();
                 }
-                if matches!(resolved_ty, "Vec" | "HashMap" | "BTreeMap")
-                    && method == "new"
+                if matches!(
+                    resolved_ty,
+                    "Vec" | "HashMap" | "BTreeMap" | "BTreeSet" | "HashSet" | "VecDeque" | "BinaryHeap"
+                ) && method == "new"
                     && args.is_empty()
                 {
                     return "{}".to_string();
                 }
                 let a_strs: Vec<String> = args.iter().map(|a| self.emit_call_arg(a)).collect();
+                let sanitized_ty = if resolved_ty.contains('<') {
+                    resolved_ty.to_string()
+                } else {
+                    sanitize_cpp_ident(resolved_ty)
+                };
                 format!(
                     "{}::{}({})",
-                    sanitize_cpp_ident(resolved_ty),
+                    sanitized_ty,
                     sanitize_cpp_ident(method),
                     a_strs.join(", ")
                 )
@@ -1093,6 +1946,8 @@ impl<'a> CppGen<'a> {
             Expr::FieldAccess { object, field } => {
                 if matches!(object.as_ref(), Expr::SelfRef) {
                     format!("this->{}", sanitize_cpp_ident(field))
+                } else if matches!(self.infer_expr_type(object), Some(Type::UniquePtr(_))) {
+                    format!("{}->{}", self.emit_expr(object), sanitize_cpp_ident(field))
                 } else {
                     format!("{}.{}", self.emit_expr(object), sanitize_cpp_ident(field))
                 }
@@ -1119,9 +1974,19 @@ impl<'a> CppGen<'a> {
                         ordered_fields = sorted;
                     }
                 }
+                let sdef_opt = self.syms.structs.get(resolved_name);
                 let inits: Vec<String> = ordered_fields
                     .iter()
-                    .map(|(k, v)| format!(".{} = {}", sanitize_cpp_ident(k), self.emit_expr(v)))
+                    .map(|(k, v)| {
+                        let fhint = sdef_opt.and_then(|sd| {
+                            sd.fields.iter().find(|f| f.name == *k).map(|f| &f.ty)
+                        });
+                        format!(
+                            ".{} = {}",
+                            sanitize_cpp_ident(k),
+                            self.emit_expr_with_hint(v, fhint)
+                        )
+                    })
                     .collect();
                 format!("{}{{{}}}", sanitize_cpp_ident(resolved_name), inits.join(", "))
             }
@@ -1134,6 +1999,13 @@ impl<'a> CppGen<'a> {
                             .map(|t| cpp_type(&t))
                             .unwrap_or_else(|| "int32_t".to_string()),
                     };
+                    if matches!(val.as_ref(), Expr::VecLit { elements, repeat: None } if elements.is_empty()) {
+                        return format!(
+                            "std::vector<{}>(static_cast<size_t>({}))",
+                            elem_ty,
+                            self.emit_expr(count)
+                        );
+                    }
                     return format!(
                         "std::vector<{}>(static_cast<size_t>({}), {})",
                         elem_ty,
@@ -1181,6 +2053,173 @@ impl<'a> CppGen<'a> {
                     format!("{}::{}({})", ename, vname, a_strs.join(", "))
                 }
             }
+            Expr::StructVariantLit {
+                enum_name,
+                variant,
+                fields,
+            } => {
+                let ename = sanitize_cpp_ident(enum_name);
+                let vname = sanitize_cpp_ident(variant);
+                let mut ordered = fields.clone();
+                if let Some(edef) = self.syms.enums.get(enum_name) {
+                    if let Some(ev) = edef.variants.iter().find(|v| v.name == *variant) {
+                        if let EnumVariantKind::Struct(sfields) = &ev.fields {
+                            let mut sorted = Vec::with_capacity(fields.len());
+                            for sf in sfields {
+                                if let Some(pair) = fields.iter().find(|(k, _)| k == &sf.name) {
+                                    sorted.push(pair.clone());
+                                }
+                            }
+                            if sorted.len() == fields.len() {
+                                ordered = sorted;
+                            }
+                        }
+                    }
+                }
+                let a_strs: Vec<String> = ordered.iter().map(|(_, v)| self.emit_expr(v)).collect();
+                format!("{}::{}({})", ename, vname, a_strs.join(", "))
+            }
+            Expr::ArrayLit { elements, repeat } => {
+                if let Some((val, count)) = repeat {
+                    let elem_ty = match hint {
+                        Some(Type::Array(inner, _)) => cpp_type(inner),
+                        _ => self
+                            .infer_expr_type(val)
+                            .map(|t| cpp_type(&t))
+                            .unwrap_or_else(|| "int32_t".to_string()),
+                    };
+                    return format!(
+                        "oxide_make_array<{}, {}>({})",
+                        elem_ty,
+                        count,
+                        self.emit_expr(val)
+                    );
+                }
+                let inner_hint = match hint {
+                    Some(Type::Array(inner, _)) => Some(inner.as_ref()),
+                    _ => None,
+                };
+                let elems: Vec<String> = elements
+                    .iter()
+                    .map(|e| self.emit_expr_with_hint(e, inner_hint))
+                    .collect();
+                if let Some(Type::Array(inner, n)) = hint {
+                    format!(
+                        "std::array<{}, {}>{{{}}}",
+                        cpp_type(inner),
+                        n.unwrap_or(elements.len()),
+                        elems.join(", ")
+                    )
+                } else if let Some(first) = elements.first() {
+                    let elem_ty = self
+                        .infer_expr_type(first)
+                        .map(|t| cpp_type(&t))
+                        .unwrap_or_else(|| "int32_t".to_string());
+                    format!("std::array<{}, {}>{{{}}}", elem_ty, elements.len(), elems.join(", "))
+                } else {
+                    "{}".to_string()
+                }
+            }
+            Expr::MatchExpr { expr, arms } => {
+                let ret_annot = match hint {
+                    Some(h) if *h != Type::Auto && *h != Type::Void => {
+                        format!(" -> {}", cpp_type(h))
+                    }
+                    _ => String::new(),
+                };
+                let mut iife = format!("([&](){} {{\n", ret_annot);
+                let mut child = CppGen::new(self.syms);
+                child.current_self = self.current_self.clone();
+                child.current_return_type = hint.cloned().or_else(|| self.current_return_type.clone());
+                child.var_types = self.var_types.clone();
+                child.tmp_counter = self.tmp_counter + 100;
+                child.emit_match(&mut iife, expr, arms, 1, true);
+                iife.push_str("}())");
+                iife
+            }
+            Expr::IfExpr {
+                cond,
+                then_branch,
+                else_branch,
+            } => {
+                let ret_annot = match hint {
+                    Some(h) if *h != Type::Auto && *h != Type::Void => {
+                        format!(" -> {}", cpp_type(h))
+                    }
+                    _ => String::new(),
+                };
+                let mut iife = format!("([&](){} {{\n", ret_annot);
+                let mut child = CppGen::new(self.syms);
+                child.current_self = self.current_self.clone();
+                child.current_return_type = hint.cloned().or_else(|| self.current_return_type.clone());
+                child.var_types = self.var_types.clone();
+                child.tmp_counter = self.tmp_counter + 100;
+                let _ = writeln!(iife, "    if ({}) {{", child.emit_expr(cond));
+                child.emit_block_stmts(&mut iife, then_branch, 2, true);
+                iife.push_str("    } else {\n");
+                child.emit_block_stmts(&mut iife, else_branch, 2, true);
+                iife.push_str("    }\n}())");
+                iife
+            }
+            Expr::TupleGet { index, tuple } => {
+                format!("std::get<{}>({})", index, self.emit_expr(tuple))
+            }
+            Expr::Lambda {
+                default_capture,
+                params,
+                return_type,
+                body,
+                ..
+            } => {
+                let cap = match default_capture {
+                    CaptureDefault::ByValue => "=",
+                    _ => "&",
+                };
+                let p_strs: Vec<String> = params
+                    .iter()
+                    .map(|p| {
+                        let ty_s = if p.ty == Type::Auto {
+                            "const auto&".to_string()
+                        } else {
+                            cpp_type(&p.ty)
+                        };
+                        format!("{} {}", ty_s, sanitize_cpp_ident(&p.name))
+                    })
+                    .collect();
+                let ret_s = if *return_type == Type::Auto {
+                    String::new()
+                } else {
+                    format!(" -> {}", cpp_type(return_type))
+                };
+                let mut child = CppGen::new(self.syms);
+                child.current_self = self.current_self.clone();
+                child.var_types = self.var_types.clone();
+                for p in params {
+                    if p.ty != Type::Auto {
+                        child.var_types.insert(p.name.clone(), p.ty.clone());
+                    }
+                }
+                if body.len() == 1 {
+                    if let Stmt::TailExpr(te) = &body[0] {
+                        return format!(
+                            "[{}]({}){} {{ return {}; }}",
+                            cap,
+                            p_strs.join(", "),
+                            ret_s,
+                            child.emit_expr(te)
+                        );
+                    }
+                }
+                let mut body_str = String::new();
+                child.emit_block_stmts(&mut body_str, body, 1, true);
+                format!(
+                    "[{}]({}){} {{\n{}}}",
+                    cap,
+                    p_strs.join(", "),
+                    ret_s,
+                    body_str
+                )
+            }
             Expr::Format { format: fmt, args } => {
                 let chunks = parse_rust_format(fmt, args);
                 let mut parts = Vec::new();
@@ -1198,10 +2237,39 @@ impl<'a> CppGen<'a> {
                             ));
                         }
                         FmtChunk::Debug(e) => parts.push(self.emit_expr(&e)),
+                        FmtChunk::Hex {
+                            upper,
+                            width,
+                            zero_pad,
+                            expr: e,
+                        } => {
+                            let mut chain = String::from("std::hex");
+                            if upper {
+                                chain.push_str(" << std::uppercase");
+                            }
+                            if let Some(w) = width {
+                                if zero_pad {
+                                    chain.push_str(" << std::setfill('0')");
+                                }
+                                chain.push_str(&format!(" << std::setw({})", w));
+                            }
+                            chain.push_str(&format!(
+                                " << {} << std::dec << std::nouppercase << std::setfill(' ')",
+                                self.emit_expr(&e)
+                            ));
+                            parts.push(chain);
+                        }
+                        FmtChunk::ZeroPad(width, e) => {
+                            parts.push(format!(
+                                "std::setfill('0') << std::setw({}) << {} << std::setfill(' ')",
+                                width,
+                                self.emit_expr(&e)
+                            ));
+                        }
                     }
                 }
                 format!(
-                    "([&]() {{ std::ostringstream __oss; __oss << {}; return __oss.str(); }})()",
+                    "([&]() {{ std::ostringstream __oss; __oss << std::boolalpha << {}; return __oss.str(); }})()",
                     parts.join(" << ")
                 )
             }
@@ -1256,13 +2324,11 @@ impl<'a> CppGen<'a> {
             Expr::StaticFieldRef { field, .. } => sanitize_cpp_ident(field),
             Expr::SizeOf(ty) => format!("sizeof({})", cpp_type(ty)),
             Expr::Move(inner) => format!("std::move({})", self.emit_expr(inner)),
-            Expr::Lambda { .. } => "[](){}".to_string(),
             Expr::MemberPtr { .. }
             | Expr::ArrowMemberCall { .. }
             | Expr::Comma(_, _)
             | Expr::VaArg(_)
             | Expr::StreamWrite { .. }
-            | Expr::TupleGet { .. }
             | Expr::VariantHolds { .. }
             | Expr::VariantGet { .. } => "/* unsupported */".to_string(),
         }
@@ -1280,22 +2346,59 @@ impl<'a> CppGen<'a> {
 
     fn emit_method_call(&self, receiver: &Expr, method: &str, args: &[Expr]) -> String {
         let recv = self.emit_expr(receiver);
+        let recv_ty = self.infer_expr_type(receiver);
         let a_strs: Vec<String> = args.iter().map(|a| self.emit_call_arg(a)).collect();
         match method {
             "len" => format!("{}.size()", recv),
             "is_empty" => format!("{}.empty()", recv),
-            "push" => format!("{}.push_back({})", recv, a_strs.join(", ")),
+            "push" => {
+                if matches!(recv_ty, Some(Type::PriorityQueue(_))) {
+                    format!("{}.push({})", recv, a_strs.join(", "))
+                } else {
+                    format!("{}.push_back({})", recv, a_strs.join(", "))
+                }
+            }
+            "push_back" => format!("{}.push_back({})", recv, a_strs.join(", ")),
+            "push_front" => format!("{}.push_front({})", recv, a_strs.join(", ")),
             "push_str" => format!("({} += {})", recv, a_strs.join(", ")),
-            "pop" => format!("oxide_vec_pop({})", recv),
+            "pop" => {
+                if matches!(recv_ty, Some(Type::PriorityQueue(_))) {
+                    format!("oxide_pq_pop({})", recv)
+                } else {
+                    format!("oxide_vec_pop({})", recv)
+                }
+            }
+            "pop_front" => format!("oxide_deque_pop_front({})", recv),
+            "pop_back" => format!("oxide_vec_pop({})", recv),
+            "peek" if matches!(recv_ty, Some(Type::PriorityQueue(_))) => {
+                format!("oxide_pq_peek({})", recv)
+            }
+            "front" | "first" => format!("oxide_vec_first({})", recv),
+            "back" | "last" => format!("oxide_vec_last({})", recv),
+            "truncate" if a_strs.len() == 1 => format!("{}.resize({})", recv, a_strs[0]),
             "clear" => format!("{}.clear()", recv),
             "sort" => format!("std::sort({}.begin(), {}.end())", recv, recv),
+            "sort_by" if a_strs.len() == 1 => format!(
+                "std::sort({}.begin(), {}.end(), [&](const auto& __a, const auto& __b) {{ return ({})(__a, __b) < 0; }})",
+                recv, recv, a_strs[0]
+            ),
+            "sort_by_key" if a_strs.len() == 1 => format!(
+                "std::sort({}.begin(), {}.end(), [&](const auto& __a, const auto& __b) {{ return ({})(__a) < ({})(__b); }})",
+                recv, recv, a_strs[0], a_strs[0]
+            ),
+            "retain" if a_strs.len() == 1 => format!(
+                "{}.erase(std::remove_if({}.begin(), {}.end(), [&](const auto& __x) {{ return !({})(__x); }}), {}.end())",
+                recv, recv, recv, a_strs[0], recv
+            ),
             "reverse" => format!("std::reverse({}.begin(), {}.end())", recv, recv),
             "swap" if a_strs.len() == 2 => {
                 format!("std::swap({}[{}], {}[{}])", recv, a_strs[0], recv, a_strs[1])
             }
             "contains" if a_strs.len() == 1 => {
-                if matches!(self.infer_expr_type(receiver), Some(Type::String)) {
+                if matches!(recv_ty, Some(Type::String)) {
                     format!("({}.find({}) != std::string::npos)", recv, a_strs[0])
+                } else if matches!(recv_ty, Some(Type::BTreeSet(_)) | Some(Type::HashSet(_))) {
+                    format!("({}.find({}) != {}.end())", recv, a_strs[0], recv)
                 } else {
                     format!(
                         "(std::find({}.begin(), {}.end(), {}) != {}.end())",
@@ -1304,27 +2407,127 @@ impl<'a> CppGen<'a> {
                 }
             }
             "insert" if a_strs.len() == 2 => format!("({}[{}] = {})", recv, a_strs[0], a_strs[1]),
+            "insert" if a_strs.len() == 1
+                && matches!(recv_ty, Some(Type::BTreeSet(_)) | Some(Type::HashSet(_))) =>
+            {
+                format!("{}.insert({}).second", recv, a_strs[0])
+            }
             "contains_key" if a_strs.len() == 1 => {
                 format!("({}.find({}) != {}.end())", recv, a_strs[0], recv)
             }
             "get" if a_strs.len() == 1 => format!("oxide_map_get({}, {})", recv, a_strs[0]),
-            "remove" if a_strs.len() == 1 => format!("{}.erase({})", recv, a_strs[0]),
+            "remove" if a_strs.len() == 1 => {
+                if matches!(recv_ty, Some(Type::Vec(_))) {
+                    format!("oxide_vec_remove({}, {})", recv, a_strs[0])
+                } else if matches!(recv_ty, Some(Type::BTreeSet(_)) | Some(Type::HashSet(_))) {
+                    format!("({}.erase({}) > 0)", recv, a_strs[0])
+                } else {
+                    format!("{}.erase({})", recv, a_strs[0])
+                }
+            }
             "unwrap" => format!("{}.value()", recv),
+            "unwrap_err" => format!("{}.unwrap_err()", recv),
             "unwrap_or" if a_strs.len() == 1 => format!("{}.value_or({})", recv, a_strs[0]),
+            "unwrap_or_else" if a_strs.len() == 1 => {
+                format!("{}.unwrap_or_else({})", recv, a_strs[0])
+            }
             "is_some" => format!("{}.has_value()", recv),
             "is_none" => format!("(!{}.has_value())", recv),
-            "clone" => recv,
+            "is_ok" => format!("{}.is_ok()", recv),
+            "is_err" => format!("{}.is_err()", recv),
+            "clone" | "to_vec" | "copied" | "cloned" | "collect" => recv,
             "to_string" => {
-                if matches!(receiver, Expr::StringLit(_))
-                    || matches!(self.infer_expr_type(receiver), Some(Type::String))
-                {
+                if matches!(receiver, Expr::CharLit(_)) || matches!(recv_ty, Some(Type::Char)) {
+                    format!("std::string(1, {})", recv)
+                } else if matches!(receiver, Expr::StringLit(_)) || matches!(recv_ty, Some(Type::String)) {
                     format!("std::string({})", recv)
                 } else {
                     format!("std::to_string({})", recv)
                 }
             }
+            "as_bytes" => format!("oxide_str_bytes({})", recv),
+            "chars" | "iter" => recv,
+            "starts_with" if a_strs.len() == 1 => format!("{}.starts_with({})", recv, a_strs[0]),
+            "ends_with" if a_strs.len() == 1 => format!("{}.ends_with({})", recv, a_strs[0]),
+            "trim" => format!("oxide_str_trim({})", recv),
+            "split" if a_strs.len() == 1 => format!("oxide_str_split({}, {})", recv, a_strs[0]),
+            "to_uppercase" => format!("oxide_str_to_upper({})", recv),
+            "to_lowercase" => format!("oxide_str_to_lower({})", recv),
+            "is_ascii_digit" => format!("(std::isdigit(static_cast<unsigned char>({})) != 0)", recv),
+            "is_ascii_alphabetic" => {
+                format!("(std::isalpha(static_cast<unsigned char>({})) != 0)", recv)
+            }
+            "is_ascii_alphanumeric" => {
+                format!("(std::isalnum(static_cast<unsigned char>({})) != 0)", recv)
+            }
+            "is_ascii_whitespace" => {
+                format!("(std::isspace(static_cast<unsigned char>({})) != 0)", recv)
+            }
+            "is_ascii_uppercase" => {
+                format!("(std::isupper(static_cast<unsigned char>({})) != 0)", recv)
+            }
+            "is_ascii_lowercase" => {
+                format!("(std::islower(static_cast<unsigned char>({})) != 0)", recv)
+            }
+            "to_ascii_uppercase" => {
+                format!("static_cast<char>(std::toupper(static_cast<unsigned char>({})))", recv)
+            }
+            "to_ascii_lowercase" => {
+                format!("static_cast<char>(std::tolower(static_cast<unsigned char>({})))", recv)
+            }
+            "wrapping_add" if a_strs.len() == 1 => {
+                format!("oxide_wrapping_add({}, {})", recv, a_strs[0])
+            }
+            "wrapping_sub" if a_strs.len() == 1 => {
+                format!("oxide_wrapping_sub({}, {})", recv, a_strs[0])
+            }
+            "wrapping_mul" if a_strs.len() == 1 => {
+                format!("oxide_wrapping_mul({}, {})", recv, a_strs[0])
+            }
+            "saturating_sub" if a_strs.len() == 1 => {
+                format!("({} > {} ? {} - {} : 0)", recv, a_strs[0], recv, a_strs[0])
+            }
+            "rotate_left" if a_strs.len() == 1 => {
+                format!(
+                    "std::rotl(static_cast<std::make_unsigned_t<decltype({})>>({}), static_cast<int>({}))",
+                    recv, recv, a_strs[0]
+                )
+            }
+            "rotate_right" if a_strs.len() == 1 => {
+                format!(
+                    "std::rotr(static_cast<std::make_unsigned_t<decltype({})>>({}), static_cast<int>({}))",
+                    recv, recv, a_strs[0]
+                )
+            }
+            "count_ones" => format!(
+                "static_cast<uint32_t>(std::popcount(static_cast<std::make_unsigned_t<decltype({})>>({})))",
+                recv, recv
+            ),
+            "leading_zeros" => format!(
+                "static_cast<uint32_t>(std::countl_zero(static_cast<std::make_unsigned_t<decltype({})>>({})))",
+                recv, recv
+            ),
+            "trailing_zeros" => format!(
+                "static_cast<uint32_t>(std::countr_zero(static_cast<std::make_unsigned_t<decltype({})>>({})))",
+                recv, recv
+            ),
+            "clamp" if a_strs.len() == 2 => {
+                format!("std::clamp({}, {}, {})", recv, a_strs[0], a_strs[1])
+            }
+            "rem_euclid" if a_strs.len() == 1 => {
+                format!("((({} % {}) + {}) % {})", recv, a_strs[0], a_strs[0], a_strs[0])
+            }
+            "cmp" if a_strs.len() == 1 => format!("oxide_cmp({}, {})", recv, a_strs[0]),
             "abs" => format!("std::abs({})", recv),
             "sqrt" => format!("std::sqrt({})", recv),
+            "floor" => format!("std::floor({})", recv),
+            "ceil" => format!("std::ceil({})", recv),
+            "round" => format!("std::round({})", recv),
+            "sin" => format!("std::sin({})", recv),
+            "cos" => format!("std::cos({})", recv),
+            "ln" => format!("std::log({})", recv),
+            "log2" => format!("std::log2({})", recv),
+            "exp" => format!("std::exp({})", recv),
             "powi" | "powf" | "pow" if a_strs.len() == 1 => {
                 format!("std::pow({}, {})", recv, a_strs[0])
             }
@@ -1333,6 +2536,8 @@ impl<'a> CppGen<'a> {
             _ => {
                 if matches!(receiver, Expr::SelfRef) {
                     format!("this->{}({})", sanitize_cpp_ident(method), a_strs.join(", "))
+                } else if matches!(recv_ty, Some(Type::UniquePtr(_))) {
+                    format!("{}->{}({})", recv, sanitize_cpp_ident(method), a_strs.join(", "))
                 } else {
                     format!("{}.{}({})", recv, sanitize_cpp_ident(method), a_strs.join(", "))
                 }
@@ -1345,6 +2550,13 @@ enum FmtChunk {
     Literal(String),
     Display(Expr),
     Fixed(usize, Expr),
+    Hex {
+        upper: bool,
+        width: Option<usize>,
+        zero_pad: bool,
+        expr: Expr,
+    },
+    ZeroPad(usize, Expr),
     Debug(Expr),
 }
 
@@ -1375,6 +2587,20 @@ fn parse_rust_format(fmt: &str, args: &[Expr]) -> Vec<FmtChunk> {
                             rest.chars().take_while(|c| c.is_ascii_digit()).collect();
                         let prec = digits.parse::<usize>().unwrap_or(2);
                         chunks.push(FmtChunk::Fixed(prec, arg.clone()));
+                    } else if spec.starts_with(':') && (spec.ends_with('x') || spec.ends_with('X')) {
+                        let upper = spec.ends_with('X');
+                        let mid = &spec[1..spec.len() - 1];
+                        let zero_pad = mid.starts_with('0');
+                        let width = mid.trim_start_matches('0').parse::<usize>().ok();
+                        chunks.push(FmtChunk::Hex {
+                            upper,
+                            width,
+                            zero_pad,
+                            expr: arg.clone(),
+                        });
+                    } else if let Some(rest) = spec.strip_prefix(":0") {
+                        let width = rest.parse::<usize>().unwrap_or(2);
+                        chunks.push(FmtChunk::ZeroPad(width, arg.clone()));
                     } else {
                         chunks.push(FmtChunk::Display(arg.clone()));
                     }
@@ -1418,7 +2644,26 @@ pub fn cpp_type(ty: &Type) -> String {
         Type::Vec(inner) => format!("std::vector<{}>", cpp_type(inner)),
         Type::HashMap(k, v) => format!("std::unordered_map<{}, {}>", cpp_type(k), cpp_type(v)),
         Type::BTreeMap(k, v) => format!("std::map<{}, {}>", cpp_type(k), cpp_type(v)),
-        Type::Option(inner) => format!("std::optional<{}>", cpp_type(inner)),
+        Type::Option(inner) => match inner.as_ref() {
+            Type::Ref { inner: r_inner, .. } => format!("std::optional<{}>", cpp_type(r_inner)),
+            _ => format!("std::optional<{}>", cpp_type(inner)),
+        },
+        Type::Result(ok, err) => format!("OxideResult<{}, {}>", cpp_type(ok), cpp_type(err)),
+        Type::BTreeSet(inner) => format!("std::set<{}>", cpp_type(inner)),
+        Type::HashSet(inner) => format!("std::unordered_set<{}>", cpp_type(inner)),
+        Type::Deque(inner) => format!("std::deque<{}>", cpp_type(inner)),
+        Type::PriorityQueue(inner) => format!("std::priority_queue<{}>", cpp_type(inner)),
+        Type::UniquePtr(inner) => format!("OxideBox<{}>", cpp_type(inner)),
+        Type::Array(inner, Some(n)) => format!("std::array<{}, {}>", cpp_type(inner), n),
+        Type::Array(inner, None) => format!("std::vector<{}>", cpp_type(inner)),
+        Type::FnPtr { params, ret } | Type::FnType { params, ret } => {
+            let ps: Vec<String> = params.iter().map(cpp_type).collect();
+            format!("std::function<{}({})>", cpp_type(ret), ps.join(", "))
+        }
+        Type::GenericNamed(name, args) => {
+            let ps: Vec<String> = args.iter().map(cpp_type).collect();
+            format!("{}<{}>", sanitize_cpp_ident(name), ps.join(", "))
+        }
         Type::Ref { inner, mutable } => {
             if *mutable {
                 format!("{}&", cpp_type(inner))
@@ -1440,27 +2685,18 @@ pub fn cpp_type(ty: &Type) -> String {
             }
         }
         Type::StaticStr => "const char*".to_string(),
-        Type::FnPtr { .. }
-        | Type::FnType { .. }
-        | Type::Array(_, _)
-        | Type::BoxedByteArray(_)
+        Type::BoxedByteArray(_)
         | Type::MaybeUninit(_)
         | Type::RValRef(_)
         | Type::Queue(_)
         | Type::Mutex
         | Type::CondVar
         | Type::Thread
-        | Type::UniquePtr(_)
         | Type::SharedPtr(_)
         | Type::MemberFnPtr { .. }
-        | Type::BTreeSet(_)
-        | Type::HashSet(_)
-        | Type::Deque(_)
         | Type::Stack(_)
-        | Type::PriorityQueue(_)
         | Type::StringStream
-        | Type::Variant(_)
-        | Type::GenericNamed(_, _) => "auto".to_string(),
+        | Type::Variant(_) => "auto".to_string(),
     }
 }
 
@@ -1512,7 +2748,8 @@ fn scan_program_needs(program: &Program, needs: &mut HeaderNeeds) {
                 }
                 scan_fn_needs(f, needs);
             }
-            Item::TypeAlias { .. } | Item::GlobalVar { .. } => {}
+            Item::TypeAlias { ty, .. } => scan_type_needs(ty, needs),
+            Item::GlobalVar { .. } => {}
         }
     }
 }
@@ -1546,9 +2783,51 @@ fn scan_type_needs(ty: &Type, needs: &mut HeaderNeeds) {
             needs.optional = true;
             scan_type_needs(inner, needs);
         }
+        Type::Result(ok, err) => {
+            needs.variant = true;
+            needs.utility = true;
+            needs.helper_result = true;
+            scan_type_needs(ok, needs);
+            scan_type_needs(err, needs);
+        }
+        Type::BTreeSet(inner) => {
+            needs.set = true;
+            scan_type_needs(inner, needs);
+        }
+        Type::HashSet(inner) => {
+            needs.unordered_set = true;
+            scan_type_needs(inner, needs);
+        }
+        Type::Deque(inner) => {
+            needs.deque = true;
+            scan_type_needs(inner, needs);
+        }
+        Type::PriorityQueue(inner) => {
+            needs.queue = true;
+            scan_type_needs(inner, needs);
+        }
+        Type::UniquePtr(inner) => {
+            needs.memory = true;
+            needs.utility = true;
+            needs.helper_box = true;
+            scan_type_needs(inner, needs);
+        }
+        Type::Array(inner, _) => {
+            needs.array = true;
+            scan_type_needs(inner, needs);
+        }
+        Type::FnPtr { params, ret } | Type::FnType { params, ret } => {
+            needs.functional = true;
+            for p in params {
+                scan_type_needs(p, needs);
+            }
+            scan_type_needs(ret, needs);
+        }
         Type::Ref { inner, .. } => scan_type_needs(inner, needs),
-        Type::Tuple(tys) => {
-            needs.tuple = true;
+        Type::Tuple(tys) | Type::GenericNamed(_, tys) => {
+            if matches!(ty, Type::Tuple(_)) {
+                needs.tuple = true;
+            }
             for t in tys {
                 scan_type_needs(t, needs);
             }
@@ -1588,6 +2867,12 @@ fn scan_stmts_needs(stmts: &[Stmt], needs: &mut HeaderNeeds) {
                 then_branch,
                 else_branch,
                 ..
+            }
+            | Stmt::IfLet {
+                expr,
+                then_branch,
+                else_branch,
+                ..
             } => {
                 needs.optional = true;
                 scan_expr_needs(expr, needs);
@@ -1596,6 +2881,7 @@ fn scan_stmts_needs(stmts: &[Stmt], needs: &mut HeaderNeeds) {
                     scan_stmts_needs(eb, needs);
                 }
             }
+            Stmt::StructuredBind { init, .. } => scan_expr_needs(init, needs),
             Stmt::While { cond, body } => {
                 scan_expr_needs(cond, needs);
                 scan_stmts_needs(body, needs);
@@ -1607,13 +2893,29 @@ fn scan_stmts_needs(stmts: &[Stmt], needs: &mut HeaderNeeds) {
             }
             Stmt::Loop { body } => scan_stmts_needs(body, needs),
             Stmt::ForRange {
+                start,
+                end,
+                step,
+                body,
+                ..
+            } => {
+                scan_expr_needs(start, needs);
+                scan_expr_needs(end, needs);
+                if let Some(st) = step {
+                    scan_expr_needs(st, needs);
+                }
+                scan_stmts_needs(body, needs);
+            }
+            Stmt::ForRangeRev {
                 start, end, body, ..
             } => {
                 scan_expr_needs(start, needs);
                 scan_expr_needs(end, needs);
                 scan_stmts_needs(body, needs);
             }
-            Stmt::ForEach { iterable, body, .. } => {
+            Stmt::ForEach { iterable, body, .. }
+            | Stmt::ForEachKV { iterable, body, .. }
+            | Stmt::ForEnumerate { iterable, body, .. } => {
                 scan_expr_needs(iterable, needs);
                 scan_stmts_needs(body, needs);
             }
@@ -1637,13 +2939,16 @@ fn scan_stmts_needs(stmts: &[Stmt], needs: &mut HeaderNeeds) {
             Stmt::Match { expr, arms } => {
                 scan_expr_needs(expr, needs);
                 for arm in arms {
+                    if let Some(g) = &arm.guard {
+                        scan_expr_needs(g, needs);
+                    }
                     scan_stmts_needs(&arm.body, needs);
                 }
             }
             Stmt::Print { format, args, .. } => {
                 needs.iostream = true;
                 if let Some(f) = format {
-                    if f.contains(":.") {
+                    if f.contains(":.") || f.contains(":0") || f.contains(":x") || f.contains(":X") {
                         needs.iomanip = true;
                     }
                     if f.contains(":?") {
@@ -1672,6 +2977,69 @@ fn scan_expr_needs(expr: &Expr, needs: &mut HeaderNeeds) {
                 scan_expr_needs(c, needs);
             }
         }
+        Expr::ArrayLit { elements, repeat } => {
+            needs.array = true;
+            for e in elements {
+                scan_expr_needs(e, needs);
+            }
+            if let Some((v, _)) = repeat {
+                needs.helper_make_array = true;
+                scan_expr_needs(v, needs);
+            }
+        }
+        Expr::BoxNew(inner) => {
+            needs.memory = true;
+            needs.utility = true;
+            needs.helper_box = true;
+            scan_expr_needs(inner, needs);
+        }
+        Expr::OkExpr(inner) | Expr::ErrExpr(inner) => {
+            needs.variant = true;
+            needs.utility = true;
+            needs.helper_result = true;
+            scan_expr_needs(inner, needs);
+        }
+        Expr::Try(inner) => {
+            needs.optional = true;
+            needs.variant = true;
+            needs.utility = true;
+            needs.helper_result = true;
+            scan_expr_needs(inner, needs);
+        }
+        Expr::StructVariantLit { fields, .. } => {
+            for (_, v) in fields {
+                scan_expr_needs(v, needs);
+            }
+        }
+        Expr::MatchExpr { expr, arms } => {
+            scan_expr_needs(expr, needs);
+            for arm in arms {
+                if let Some(g) = &arm.guard {
+                    scan_expr_needs(g, needs);
+                }
+                scan_stmts_needs(&arm.body, needs);
+            }
+        }
+        Expr::IfExpr {
+            cond,
+            then_branch,
+            else_branch,
+        } => {
+            scan_expr_needs(cond, needs);
+            scan_stmts_needs(then_branch, needs);
+            scan_stmts_needs(else_branch, needs);
+        }
+        Expr::Lambda { params, return_type, body, .. } => {
+            for p in params {
+                scan_type_needs(&p.ty, needs);
+            }
+            scan_type_needs(return_type, needs);
+            scan_stmts_needs(body, needs);
+        }
+        Expr::TupleGet { tuple, .. } => {
+            needs.tuple = true;
+            scan_expr_needs(tuple, needs);
+        }
         Expr::SomeExpr(inner) => {
             needs.optional = true;
             scan_expr_needs(inner, needs);
@@ -1680,7 +3048,7 @@ fn scan_expr_needs(expr: &Expr, needs: &mut HeaderNeeds) {
         Expr::Format { format, args } => {
             needs.sstream = true;
             needs.string = true;
-            if format.contains(":.") {
+            if format.contains(":.") || format.contains(":0") || format.contains(":x") || format.contains(":X") {
                 needs.iomanip = true;
             }
             for a in args {
@@ -1698,17 +3066,65 @@ fn scan_expr_needs(expr: &Expr, needs: &mut HeaderNeeds) {
                     needs.vector = true;
                     needs.utility = true;
                     needs.helper_vec_pop = true;
+                    needs.helper_pq = true;
+                }
+                "pop_front" => {
+                    needs.optional = true;
+                    needs.deque = true;
+                    needs.utility = true;
+                    needs.helper_deque_pop_front = true;
+                }
+                "pop_back" => {
+                    needs.optional = true;
+                    needs.utility = true;
+                    needs.helper_vec_pop = true;
+                }
+                "peek" => {
+                    needs.optional = true;
+                    needs.queue = true;
+                    needs.helper_pq = true;
+                }
+                "front" | "first" | "back" | "last" => {
+                    needs.optional = true;
+                    needs.helper_vec_extra = true;
+                }
+                "remove" => {
+                    needs.utility = true;
+                    needs.helper_vec_extra = true;
                 }
                 "get" => {
                     needs.optional = true;
                     needs.helper_map_get = true;
                 }
-                "sort" | "reverse" | "contains" | "min" | "max" => {
+                "sort" | "sort_by" | "sort_by_key" | "retain" | "reverse" | "contains" | "min" | "max" | "clamp" => {
                     needs.algorithm = true;
                 }
                 "swap" => needs.utility = true,
-                "abs" | "sqrt" | "powi" | "powf" | "pow" => needs.cmath = true,
+                "abs" | "sqrt" | "powi" | "powf" | "pow" | "floor" | "ceil" | "round" | "sin" | "cos" | "ln" | "log2" | "exp" => {
+                    needs.cmath = true;
+                }
                 "to_string" => needs.string = true,
+                "as_bytes" | "split" | "trim" | "to_uppercase" | "to_lowercase" => {
+                    needs.string = true;
+                    needs.vector = true;
+                    needs.cctype = true;
+                    needs.helper_str_extra = true;
+                }
+                "is_ascii_digit"
+                | "is_ascii_alphabetic"
+                | "is_ascii_alphanumeric"
+                | "is_ascii_whitespace"
+                | "is_ascii_uppercase"
+                | "is_ascii_lowercase"
+                | "to_ascii_uppercase"
+                | "to_ascii_lowercase" => needs.cctype = true,
+                "wrapping_add" | "wrapping_sub" | "wrapping_mul" => {
+                    needs.helper_wrapping = true;
+                }
+                "rotate_left" | "rotate_right" | "count_ones" | "leading_zeros" | "trailing_zeros" => {
+                    needs.bit = true;
+                }
+                "cmp" => needs.helper_cmp = true,
                 _ => {}
             }
             scan_expr_needs(receiver, needs);
@@ -1717,14 +3133,23 @@ fn scan_expr_needs(expr: &Expr, needs: &mut HeaderNeeds) {
             }
         }
         Expr::StaticCall { ty, args, .. } => {
-            if ty == "String" {
+            let base_ty = ty.split('<').next().unwrap_or(ty);
+            if base_ty == "String" {
                 needs.string = true;
-            } else if ty == "Vec" {
+            } else if base_ty == "Vec" {
                 needs.vector = true;
-            } else if ty == "HashMap" {
+            } else if base_ty == "HashMap" {
                 needs.unordered_map = true;
-            } else if ty == "BTreeMap" {
+            } else if base_ty == "BTreeMap" {
                 needs.map = true;
+            } else if base_ty == "BTreeSet" {
+                needs.set = true;
+            } else if base_ty == "HashSet" {
+                needs.unordered_set = true;
+            } else if base_ty == "VecDeque" {
+                needs.deque = true;
+            } else if base_ty == "BinaryHeap" {
+                needs.queue = true;
             }
             for a in args {
                 scan_expr_needs(a, needs);

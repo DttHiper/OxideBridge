@@ -157,6 +157,7 @@ impl Parser {
                     if !methods.is_empty() {
                         items.push(Item::Impl(ImplBlock {
                             target: name,
+                            template_params: Vec::new(),
                             methods,
                         }));
                     }
@@ -190,6 +191,7 @@ impl Parser {
                                 let dbody = self.parse_block()?;
                                 items.push(Item::Impl(ImplBlock {
                                     target: class_name,
+                                    template_params: Vec::new(),
                                     methods: vec![FunctionDef {
                                         name: "~destructor".to_string(),
                                         receiver: Receiver::MutRef,
@@ -217,6 +219,7 @@ impl Parser {
                         } else if let Some(ctor) = self.parse_constructor(&class_name, &[], true)? {
                             items.push(Item::Impl(ImplBlock {
                                 target: class_name,
+                                template_params: Vec::new(),
                                 methods: vec![ctor],
                             }));
                         }
@@ -1181,6 +1184,7 @@ impl Parser {
             let receiver = if is_const { Receiver::Ref } else { Receiver::MutRef };
             return Ok(Some(Item::Impl(ImplBlock {
                 target: class_name,
+                template_params: Vec::new(),
                 methods: vec![FunctionDef {
                     name: method_name,
                     receiver,
@@ -2364,7 +2368,11 @@ impl Parser {
                 }
                 body.push(self.parse_stmt()?);
             }
-            arms.push(MatchArm { pattern, body });
+            arms.push(MatchArm {
+                pattern,
+                guard: None,
+                body,
+            });
         }
         self.expect(&TokenKind::RBrace, "Expected '}' after switch")?;
         Ok(Stmt::Match { expr, arms })

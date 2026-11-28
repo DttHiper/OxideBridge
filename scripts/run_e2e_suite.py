@@ -72,6 +72,9 @@ def main():
 
     suites = [
         ("Rust -> C++20", ROOT / "examples" / "rust_to_cpp", ROOT / "generated" / "cpp", "rust", "cpp"),
+        ("Rust -> C++20 (Edge Cases)", ROOT / "examples" / "rust_edge_cases", ROOT / "generated" / "cpp_edge", "rust", "cpp"),
+        ("Rust -> C++20 (Advanced Stdlib)", ROOT / "examples" / "rust_advanced_stdlib", ROOT / "generated" / "cpp_stdlib", "rust", "cpp"),
+        ("Rust -> C++20 (Stress Tests)", ROOT / "examples" / "rust_stress_tests", ROOT / "generated" / "cpp_stress", "rust", "cpp"),
         ("C++ -> Rust", ROOT / "examples" / "cpp_to_rust", ROOT / "generated" / "rust", "cpp", "rust"),
     ]
 

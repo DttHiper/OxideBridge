@@ -97,6 +97,7 @@ pub fn fmt_type(ty: &Type) -> String {
         Type::HashMap(k, v) => format!("HashMap<{}, {}>", fmt_type(k), fmt_type(v)),
         Type::BTreeMap(k, v) => format!("BTreeMap<{}, {}>", fmt_type(k), fmt_type(v)),
         Type::Option(inner) => format!("Option<{}>", fmt_type(inner)),
+        Type::Result(ok, err) => format!("Result<{}, {}>", fmt_type(ok), fmt_type(err)),
         Type::Ref { inner, mutable } => {
             if *mutable {
                 format!("&mut {}", fmt_type(inner))

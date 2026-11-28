@@ -4,6 +4,7 @@ use crate::diagnostics::{Span, TranspileError};
 pub enum TokenKind {
     Ident(String),
     IntLit(i64),
+    TypedIntLit(u64, crate::ir::Type),
     FloatLit(f64),
     StringLit(String),
     CharLit(char),
@@ -19,6 +20,8 @@ pub enum TokenKind {
     KwPub,
     KwUse,
     KwMod,
+    KwType,
+    KwWhere,
     KwIf,
     KwElse,
     KwWhile,
@@ -36,6 +39,9 @@ pub enum TokenKind {
     KwSelfType,
     KwSome,
     KwNone,
+    KwOk,
+    KwErr,
+    KwMove,
     KwRef,
 
     // Multi-char operators
@@ -55,6 +61,11 @@ pub enum TokenKind {
     StarEq,
     SlashEq,
     PercentEq,
+    AmpEq,
+    PipeEq,
+    CaretEq,
+    ShlEq,
+    ShrEq,
     Shl,
     Shr,
 
@@ -63,6 +74,7 @@ pub enum TokenKind {
     Pipe,
     Caret,
     Bang,
+    Question,
     Plus,
     Minus,
     Star,
@@ -241,6 +253,8 @@ pub fn tokenize(source: &str) -> Result<Vec<Token>, TranspileError> {
                 "pub" => TokenKind::KwPub,
                 "use" => TokenKind::KwUse,
                 "mod" => TokenKind::KwMod,
+                "type" => TokenKind::KwType,
+                "where" => TokenKind::KwWhere,
                 "if" => TokenKind::KwIf,
                 "else" => TokenKind::KwElse,
                 "while" => TokenKind::KwWhile,
@@ -258,6 +272,9 @@ pub fn tokenize(source: &str) -> Result<Vec<Token>, TranspileError> {
                 "Self" => TokenKind::KwSelfType,
                 "Some" => TokenKind::KwSome,
                 "None" => TokenKind::KwNone,
+                "Ok" => TokenKind::KwOk,
+                "Err" => TokenKind::KwErr,
+                "move" => TokenKind::KwMove,
                 "ref" => TokenKind::KwRef,
                 _ => TokenKind::Ident(word.to_string()),
             };
@@ -266,14 +283,20 @@ pub fn tokenize(source: &str) -> Result<Vec<Token>, TranspileError> {
         }
 
         // 3-char operators
-        if i + 2 < len && &source[i..i + 3] == "..=" {
-            tokens.push(Token {
-                kind: TokenKind::DotDotEq,
-                span,
-            });
-            i += 3;
-            col += 3;
-            continue;
+        if i + 2 < len {
+            let three = &source[i..i + 3];
+            let kind = match three {
+                "..=" => Some(TokenKind::DotDotEq),
+                "<<=" => Some(TokenKind::ShlEq),
+                ">>=" => Some(TokenKind::ShrEq),
+                _ => None,
+            };
+            if let Some(k) = kind {
+                tokens.push(Token { kind: k, span });
+                i += 3;
+                col += 3;
+                continue;
+            }
         }
 
         // 2-char operators
@@ -295,6 +318,9 @@ pub fn tokenize(source: &str) -> Result<Vec<Token>, TranspileError> {
                 "*=" => Some(TokenKind::StarEq),
                 "/=" => Some(TokenKind::SlashEq),
                 "%=" => Some(TokenKind::PercentEq),
+                "&=" => Some(TokenKind::AmpEq),
+                "|=" => Some(TokenKind::PipeEq),
+                "^=" => Some(TokenKind::CaretEq),
                 "<<" => Some(TokenKind::Shl),
                 ">>" => Some(TokenKind::Shr),
                 _ => None,
@@ -313,6 +339,7 @@ pub fn tokenize(source: &str) -> Result<Vec<Token>, TranspileError> {
             '|' => TokenKind::Pipe,
             '^' => TokenKind::Caret,
             '!' => TokenKind::Bang,
+            '?' => TokenKind::Question,
             '+' => TokenKind::Plus,
             '-' => TokenKind::Minus,
             '*' => TokenKind::Star,
@@ -431,6 +458,23 @@ fn try_read_char(
     Ok(None)
 }
 
+fn parse_int_suffix(suffix: &str) -> Option<crate::ir::Type> {
+    use crate::ir::Type;
+    match suffix {
+        "u8" => Some(Type::U8),
+        "u16" => Some(Type::U16),
+        "u32" => Some(Type::U32),
+        "u64" => Some(Type::U64),
+        "usize" => Some(Type::USize),
+        "i8" => Some(Type::I8),
+        "i16" => Some(Type::I16),
+        "i32" => Some(Type::I32),
+        "i64" => Some(Type::I64),
+        "isize" => Some(Type::ISize),
+        _ => None,
+    }
+}
+
 fn read_number(
     bytes: &[u8],
     mut i: usize,
@@ -453,20 +497,30 @@ fn read_number(
             i += 1;
             col += 1;
         }
-        // Skip optional type suffix like u32, i64, usize
-        while i < len && bytes[i].is_ascii_alphanumeric() {
-            i += 1;
-            col += 1;
+        let suffix_start = i;
+        if i < len && bytes[i].is_ascii_alphabetic() {
+            while i < len && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'_') {
+                i += 1;
+                col += 1;
+            }
         }
+        let suffix = std::str::from_utf8(&bytes[suffix_start..i]).unwrap_or("");
         let radix = match base_ch {
             'x' => 16,
             'b' => 2,
             _ => 8,
         };
-        let val = i64::from_str_radix(&raw, radix).map_err(|_| {
+        let val = u64::from_str_radix(&raw, radix).map_err(|_| {
             TranspileError::new("rust-lexer", format!("Invalid integer literal: {}", raw), Some(span))
         })?;
-        return Ok((Token { kind: TokenKind::IntLit(val), span }, i, col));
+        let kind = if let Some(ty) = parse_int_suffix(suffix) {
+            TokenKind::TypedIntLit(val, ty)
+        } else if val > i64::MAX as u64 {
+            TokenKind::TypedIntLit(val, crate::ir::Type::U64)
+        } else {
+            TokenKind::IntLit(val as i64)
+        };
+        return Ok((Token { kind, span }, i, col));
     }
 
     while i < len && (bytes[i].is_ascii_digit() || bytes[i] == b'_') {
@@ -514,12 +568,13 @@ fn read_number(
 
     // Optional type suffix (i32, u64, usize, f64, f32, etc.)
     let suffix_start = i;
+    let mut suffix = "";
     if i < len && bytes[i].is_ascii_alphabetic() {
         while i < len && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'_') {
             i += 1;
             col += 1;
         }
-        let suffix = std::str::from_utf8(&bytes[suffix_start..i]).unwrap_or("");
+        suffix = std::str::from_utf8(&bytes[suffix_start..i]).unwrap_or("");
         if suffix == "f32" || suffix == "f64" {
             is_float = true;
         }
@@ -531,9 +586,16 @@ fn read_number(
         })?;
         Ok((Token { kind: TokenKind::FloatLit(val), span }, i, col))
     } else {
-        let val: i64 = raw.parse().map_err(|_| {
+        let val: u64 = raw.parse().map_err(|_| {
             TranspileError::new("rust-lexer", format!("Invalid integer literal: {}", raw), Some(span))
         })?;
-        Ok((Token { kind: TokenKind::IntLit(val), span }, i, col))
+        let kind = if let Some(ty) = parse_int_suffix(suffix) {
+            TokenKind::TypedIntLit(val, ty)
+        } else if val > i64::MAX as u64 {
+            TokenKind::TypedIntLit(val, crate::ir::Type::U64)
+        } else {
+            TokenKind::IntLit(val as i64)
+        };
+        Ok((Token { kind, span }, i, col))
     }
 }

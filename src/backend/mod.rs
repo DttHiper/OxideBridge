@@ -24,6 +24,9 @@ pub fn sanitize_cpp_ident(name: &str) -> String {
         "module" => "module_".to_string(),
         "concept" => "concept_".to_string(),
         "requires" => "requires_".to_string(),
+        "catch" => "catch_".to_string(),
+        "try" => "try_".to_string(),
+        "throw" => "throw_".to_string(),
         _ => name.to_string(),
     }
 }

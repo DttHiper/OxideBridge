@@ -435,8 +435,20 @@ fn apply_mutations_in_stmts(stmts: &mut [Stmt], mutated: &HashSet<String>) {
             Stmt::IfLetDowncast { body, .. }
             | Stmt::Block(body)
             | Stmt::DoWhile { body, .. }
-            | Stmt::ForEachKV { body, .. } => {
+            | Stmt::ForEachKV { body, .. }
+            | Stmt::ForEnumerate { body, .. }
+            | Stmt::ForRangeRev { body, .. } => {
                 apply_mutations_in_stmts(body, mutated);
+            }
+            Stmt::IfLet {
+                then_branch,
+                else_branch,
+                ..
+            } => {
+                apply_mutations_in_stmts(then_branch, mutated);
+                if let Some(eb) = else_branch {
+                    apply_mutations_in_stmts(eb, mutated);
+                }
             }
             Stmt::DuffSwitch { cases, .. } => {
                 for (_, stmts) in cases {

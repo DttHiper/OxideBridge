@@ -27,13 +27,20 @@ pub fn normalize_program(program: &mut Program, syms: &SymbolTable) {
 fn substitute_self_in_type(ty: &mut Type, target: &str) {
     match ty {
         Type::Named(n) if n == "Self" => *n = target.to_string(),
-        Type::Vec(inner) | Type::Option(inner) => substitute_self_in_type(inner, target),
-        Type::HashMap(k, v) | Type::BTreeMap(k, v) => {
+        Type::Vec(inner)
+        | Type::Option(inner)
+        | Type::UniquePtr(inner)
+        | Type::BTreeSet(inner)
+        | Type::HashSet(inner)
+        | Type::Deque(inner)
+        | Type::PriorityQueue(inner)
+        | Type::Array(inner, _) => substitute_self_in_type(inner, target),
+        Type::HashMap(k, v) | Type::BTreeMap(k, v) | Type::Result(k, v) => {
             substitute_self_in_type(k, target);
             substitute_self_in_type(v, target);
         }
         Type::Ref { inner, .. } => substitute_self_in_type(inner, target),
-        Type::Tuple(tys) => {
+        Type::Tuple(tys) | Type::GenericNamed(_, tys) => {
             for t in tys {
                 substitute_self_in_type(t, target);
             }
@@ -128,8 +135,34 @@ fn normalize_stmt(stmt: &mut Stmt, self_target: Option<&str>, syms: &SymbolTable
         Stmt::Match { expr, arms } => {
             normalize_expr(expr, self_target, syms);
             for arm in arms {
+                if let Some(g) = &mut arm.guard {
+                    normalize_expr(g, self_target, syms);
+                }
                 normalize_stmts(&mut arm.body, self_target, syms);
             }
+        }
+        Stmt::IfLet {
+            expr,
+            then_branch,
+            else_branch,
+            ..
+        } => {
+            normalize_expr(expr, self_target, syms);
+            normalize_stmts(then_branch, self_target, syms);
+            if let Some(eb) = else_branch {
+                normalize_stmts(eb, self_target, syms);
+            }
+        }
+        Stmt::ForEnumerate { iterable, body, .. } => {
+            normalize_expr(iterable, self_target, syms);
+            normalize_stmts(body, self_target, syms);
+        }
+        Stmt::ForRangeRev {
+            start, end, body, ..
+        } => {
+            normalize_expr(start, self_target, syms);
+            normalize_expr(end, self_target, syms);
+            normalize_stmts(body, self_target, syms);
         }
         Stmt::Print { args, .. } => {
             for a in args {
@@ -389,7 +422,42 @@ fn normalize_expr(expr: &mut Expr, self_target: Option<&str>, syms: &SymbolTable
             }
         }
         Expr::Lambda { body, .. } => normalize_stmts(body, self_target, syms),
+        Expr::OkExpr(inner) | Expr::ErrExpr(inner) | Expr::Try(inner) | Expr::BoxNew(inner) => {
+            normalize_expr(inner, self_target, syms);
+        }
+        Expr::StructVariantLit { fields, .. } => {
+            for (_, v) in fields {
+                normalize_expr(v, self_target, syms);
+            }
+        }
+        Expr::MatchExpr { expr, arms } => {
+            normalize_expr(expr, self_target, syms);
+            for arm in arms {
+                if let Some(g) = &mut arm.guard {
+                    normalize_expr(g, self_target, syms);
+                }
+                normalize_stmts(&mut arm.body, self_target, syms);
+            }
+        }
+        Expr::IfExpr {
+            cond,
+            then_branch,
+            else_branch,
+        } => {
+            normalize_expr(cond, self_target, syms);
+            normalize_stmts(then_branch, self_target, syms);
+            normalize_stmts(else_branch, self_target, syms);
+        }
+        Expr::ArrayLit { elements, repeat } => {
+            for e in elements {
+                normalize_expr(e, self_target, syms);
+            }
+            if let Some((val, _)) = repeat {
+                normalize_expr(val, self_target, syms);
+            }
+        }
         Expr::IntLit(_)
+        | Expr::UIntLit(_, _)
         | Expr::FloatLit(_)
         | Expr::BoolLit(_)
         | Expr::CharLit(_)

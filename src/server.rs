@@ -253,6 +253,9 @@ fn handle_list_examples() -> Vec<u8> {
     collect_examples("examples/cpp_edge_cases", "cpp", "rust", &mut items);
     collect_examples("examples/cpp_advanced_stdlib", "cpp", "rust", &mut items);
     collect_examples("examples/rust_to_cpp", "rust", "cpp", &mut items);
+    collect_examples("examples/rust_edge_cases", "rust", "cpp", &mut items);
+    collect_examples("examples/rust_advanced_stdlib", "rust", "cpp", &mut items);
+    collect_examples("examples/rust_stress_tests", "rust", "cpp", &mut items);
     let obj = JsonValue::Object(vec![
         ("ok".into(), JsonValue::Bool(true)),
         ("examples".into(), JsonValue::Array(items)),
