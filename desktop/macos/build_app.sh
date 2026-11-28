@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+APP_DIR="$ROOT_DIR/OxideBridge.app"
+CONTENTS_DIR="$APP_DIR/Contents"
+MACOS_DIR="$CONTENTS_DIR/MacOS"
+RESOURCES_DIR="$CONTENTS_DIR/Resources"
+
+cd "$ROOT_DIR"
+
+echo "==> 1/5 Building Rust staticlib (liboxide_bridge.a)..."
+cargo build --release
+
+echo "==> 2/5 Creating OxideBridge.app bundle structure..."
+rm -rf "$APP_DIR"
+mkdir -p "$MACOS_DIR" "$RESOURCES_DIR"
+
+cat > "$CONTENTS_DIR/Info.plist" << 'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleName</key>
+    <string>OxideBridge</string>
+    <key>CFBundleDisplayName</key>
+    <string>OxideBridge</string>
+    <key>CFBundleIdentifier</key>
+    <string>com.oxidebridge.studio</string>
+    <key>CFBundleVersion</key>
+    <string>1.0.0</string>
+    <key>CFBundleShortVersionString</key>
+    <string>1.0.0</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleExecutable</key>
+    <string>OxideBridge</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
+    <key>NSHighResolutionCapable</key>
+    <true/>
+    <key>LSMinimumSystemVersion</key>
+    <string>12.0</string>
+    <key>NSAppTransportSecurity</key>
+    <dict>
+        <key>NSAllowsLocalNetworking</key>
+        <true/>
+    </dict>
+</dict>
+</plist>
+PLIST
+
+echo "==> 3/5 Bundling example projects..."
+cp -R "$ROOT_DIR/examples" "$RESOURCES_DIR/examples"
+
+echo "==> 4/5 Generating AppIcon.icns..."
+CLANG_MODULE_CACHE_PATH=/tmp/oxide_clang_cache swift -module-cache-path /tmp/oxide_swift_cache "$ROOT_DIR/desktop/macos/make_icon.swift" "$RESOURCES_DIR/AppIcon.icns"
+
+echo "==> 5/5 Compiling & linking native macOS app..."
+clang -fobjc-arc -O2 -Wall \
+    "$ROOT_DIR/desktop/macos/main.m" \
+    "$ROOT_DIR/target/release/liboxide_bridge.a" \
+    -framework Cocoa \
+    -framework WebKit \
+    -framework Security \
+    -liconv -lpthread -ldl -lm \
+    -o "$MACOS_DIR/OxideBridge"
+
+codesign --force --deep --sign - "$APP_DIR"
+
+echo ""
+echo "Successfully built standalone macOS app: $APP_DIR"

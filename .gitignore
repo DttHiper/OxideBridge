@@ -1,0 +1,33 @@
+# Rust build artifacts
+/target/
+**/*.rs.bk
+*.pdb
+
+# Generated transpiler outputs & local build clutter
+/generated/
+/build/
+*.o
+*.out
+
+# macOS desktop app bundle & system files
+/OxideBridge.app/
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+
+# IDE / Editor directories & files
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# Python cache (for E2E test script)
+__pycache__/
+*.py[cod]
+.venv/
+
+# Temporary archives & logs
+*.zip
+*.log

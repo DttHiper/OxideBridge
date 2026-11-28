@@ -1,0 +1,790 @@
+use crate::backend::rust_gen::{generate_rust_module, RustModuleOptions};
+use crate::backend::sanitize_rust_ident;
+use crate::diagnostics::{Language, TranspileError};
+use crate::frontend::cpp::lexer::{tokenize, TokenKind};
+use crate::frontend::cpp::parse_cpp_with_context;
+use crate::frontend::cpp::preproc::{collect_macros, preprocess, scan_directives, MacroDef};
+use crate::ir::*;
+use crate::passes::symbols::SymbolTable;
+use crate::passes::{cpp_lowering, mutability, normalize};
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::time::Instant;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProjectFile {
+    pub path: String,
+    pub content: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DependencyEdge {
+    pub from: String,
+    pub to: String,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ProjectAnalysis {
+    pub includes: Vec<DependencyEdge>,
+    pub circular_deps: Vec<Vec<String>>,
+    pub header_guards: Vec<(String, String)>,
+    pub forward_decls: Vec<String>,
+    pub modules: Vec<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct ProjectTranspileResult {
+    pub files: Vec<ProjectFile>,
+    pub analysis: ProjectAnalysis,
+    pub total_us: u128,
+}
+
+fn is_header_ext(path: &str) -> bool {
+    let lower = path.to_ascii_lowercase();
+    lower.ends_with(".h")
+        || lower.ends_with(".hpp")
+        || lower.ends_with(".hh")
+        || lower.ends_with(".hxx")
+}
+
+fn is_source_ext(path: &str) -> bool {
+    let lower = path.to_ascii_lowercase();
+    lower.ends_with(".cpp")
+        || lower.ends_with(".cc")
+        || lower.ends_with(".cxx")
+        || lower.ends_with(".c")
+}
+
+fn normalize_rel_path(p: &str) -> String {
+    let replaced = p.replace('\\', "/");
+    let mut parts: Vec<&str> = Vec::new();
+    for seg in replaced.split('/') {
+        match seg {
+            "" | "." => {}
+            ".." => {
+                parts.pop();
+            }
+            s => parts.push(s),
+        }
+    }
+    parts.join("/")
+}
+
+fn strip_common_top_dir(files: &[(String, String)]) -> Vec<ProjectFile> {
+    let first_seg = files
+        .first()
+        .and_then(|(p, _)| p.split('/').next())
+        .map(|s| s.to_string());
+    let should_strip = if let Some(ref seg) = first_seg {
+        !seg.is_empty()
+            && files.len() > 1
+            && files
+                .iter()
+                .all(|(p, _)| p.starts_with(&format!("{}/", seg)))
+    } else {
+        false
+    };
+    files
+        .iter()
+        .map(|(p, c)| {
+            let path = if should_strip {
+                let prefix = format!("{}/", first_seg.as_ref().unwrap());
+                p.strip_prefix(&prefix).unwrap_or(p).to_string()
+            } else {
+                p.clone()
+            };
+            ProjectFile {
+                path,
+                content: c.clone(),
+            }
+        })
+        .collect()
+}
+
+fn file_stem_lower(path: &str) -> String {
+    let base = path.rsplit('/').next().unwrap_or(path);
+    let stem = base.rsplit_once('.').map(|(s, _)| s).unwrap_or(base);
+    sanitize_rust_ident(&stem.to_ascii_lowercase())
+}
+
+fn resolve_include(from_path: &str, inc: &str, all_paths: &HashSet<String>) -> Option<String> {
+    let inc_norm = normalize_rel_path(inc);
+    if all_paths.contains(&inc_norm) {
+        return Some(inc_norm);
+    }
+    if let Some((dir, _)) = from_path.rsplit_once('/') {
+        let joined = normalize_rel_path(&format!("{}/{}", dir, inc_norm));
+        if all_paths.contains(&joined) {
+            return Some(joined);
+        }
+    }
+    let inc_base = inc_norm.rsplit('/').next().unwrap_or(&inc_norm);
+    let matches: Vec<&String> = all_paths
+        .iter()
+        .filter(|p| p.rsplit('/').next().unwrap_or(p.as_str()) == inc_base)
+        .collect();
+    if matches.len() == 1 {
+        return Some(matches[0].clone());
+    }
+    None
+}
+
+fn detect_cycles(
+    nodes: &[String],
+    adj: &HashMap<String, Vec<String>>,
+) -> Vec<Vec<String>> {
+    let mut state: HashMap<&str, u8> = HashMap::new(); // 0=unvisited, 1=visiting, 2=done
+    let mut stack: Vec<String> = Vec::new();
+    let mut cycles: Vec<Vec<String>> = Vec::new();
+
+    fn dfs<'a>(
+        u: &'a str,
+        adj: &'a HashMap<String, Vec<String>>,
+        state: &mut HashMap<&'a str, u8>,
+        stack: &mut Vec<String>,
+        cycles: &mut Vec<Vec<String>>,
+    ) {
+        state.insert(u, 1);
+        stack.push(u.to_string());
+        if let Some(nbrs) = adj.get(u) {
+            for v in nbrs {
+                match state.get(v.as_str()).copied().unwrap_or(0) {
+                    1 => {
+                        if let Some(pos) = stack.iter().position(|x| x == v) {
+                            let mut cyc = stack[pos..].to_vec();
+                            cyc.push(v.clone());
+                            cycles.push(cyc);
+                        }
+                    }
+                    0 => dfs(v.as_str(), adj, state, stack, cycles),
+                    _ => {}
+                }
+            }
+        }
+        stack.pop();
+        state.insert(u, 2);
+    }
+
+    for n in nodes {
+        if state.get(n.as_str()).copied().unwrap_or(0) == 0 {
+            dfs(n.as_str(), adj, &mut state, &mut stack, &mut cycles);
+        }
+    }
+    cycles
+}
+
+fn collect_transitive_macros(
+    file: &str,
+    content_map: &HashMap<String, &str>,
+    adj: &HashMap<String, Vec<String>>,
+) -> HashMap<String, MacroDef> {
+    let mut visited = HashSet::new();
+    let mut order = Vec::new();
+
+    fn walk(
+        cur: &str,
+        adj: &HashMap<String, Vec<String>>,
+        visited: &mut HashSet<String>,
+        order: &mut Vec<String>,
+    ) {
+        if !visited.insert(cur.to_string()) {
+            return;
+        }
+        if let Some(deps) = adj.get(cur) {
+            for d in deps {
+                walk(d, adj, visited, order);
+            }
+        }
+        order.push(cur.to_string());
+    }
+
+    walk(file, adj, &mut visited, &mut order);
+    let mut macros = HashMap::new();
+    for f in order {
+        if let Some(src) = content_map.get(&f) {
+            collect_macros(src, &mut macros);
+        }
+    }
+    macros
+}
+
+fn prescan_type_names(files: &[ProjectFile]) -> HashSet<String> {
+    let mut types = HashSet::new();
+    for f in files {
+        let pre = preprocess(&f.content);
+        if let Ok(toks) = tokenize(&pre) {
+            for i in 0..toks.len() {
+                match &toks[i].kind {
+                    TokenKind::KwStruct | TokenKind::KwClass | TokenKind::KwEnum | TokenKind::KwUnion => {
+                        if let Some(TokenKind::Ident(name)) = toks.get(i + 1).map(|t| &t.kind) {
+                            types.insert(name.clone());
+                        }
+                    }
+                    TokenKind::KwUsing => {
+                        if let (
+                            Some(TokenKind::Ident(name)),
+                            Some(TokenKind::Eq),
+                        ) = (toks.get(i + 1).map(|t| &t.kind), toks.get(i + 2).map(|t| &t.kind))
+                        {
+                            types.insert(name.clone());
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+    types
+}
+
+/// Transpiles a multi-file C++ project (`.h`/`.hpp`/`.cpp`) into a modular Rust Cargo crate.
+pub fn transpile_cpp_project(
+    project_name: &str,
+    input_files: &[ProjectFile],
+) -> Result<ProjectTranspileResult, TranspileError> {
+    let t0 = Instant::now();
+
+    let raw_cpp: Vec<(String, String)> = input_files
+        .iter()
+        .map(|f| (normalize_rel_path(&f.path), f.content.clone()))
+        .filter(|(p, _)| is_header_ext(p) || is_source_ext(p))
+        .collect();
+
+    if raw_cpp.is_empty() {
+        return Err(TranspileError::new(
+            "project",
+            "No C/C++ (.h, .hpp, .cpp) files found in project",
+            None,
+        ));
+    }
+
+    let files = strip_common_top_dir(&raw_cpp);
+    let all_paths: HashSet<String> = files.iter().map(|f| f.path.clone()).collect();
+    let content_map: HashMap<String, &str> = files
+        .iter()
+        .map(|f| (f.path.clone(), f.content.as_str()))
+        .collect();
+
+    let mut analysis = ProjectAnalysis::default();
+    let mut adj: HashMap<String, Vec<String>> = HashMap::new();
+    let mut node_list: Vec<String> = Vec::new();
+
+    for f in &files {
+        node_list.push(f.path.clone());
+        let dirs = scan_directives(&f.content);
+        if let Some(guard) = dirs.header_guard {
+            analysis.header_guards.push((f.path.clone(), guard));
+        } else if dirs.pragma_once {
+            analysis
+                .header_guards
+                .push((f.path.clone(), "#pragma once".to_string()));
+        }
+        let mut deps = Vec::new();
+        for inc in &dirs.includes {
+            if let Some(resolved) = resolve_include(&f.path, inc, &all_paths) {
+                analysis.includes.push(DependencyEdge {
+                    from: f.path.clone(),
+                    to: resolved.clone(),
+                });
+                deps.push(resolved);
+            }
+        }
+        adj.insert(f.path.clone(), deps);
+    }
+
+    analysis.circular_deps = detect_cycles(&node_list, &adj);
+
+    let known_types = prescan_type_names(&files);
+
+    // Parse every file into IR
+    let mut parsed_headers: Vec<(String, Program)> = Vec::new();
+    let mut parsed_sources: Vec<(String, Program)> = Vec::new();
+
+    for f in &files {
+        let macros = collect_transitive_macros(&f.path, &content_map, &adj);
+        let prog = parse_cpp_with_context(&f.content, &macros, known_types.clone())?;
+        if is_header_ext(&f.path) {
+            parsed_headers.push((f.path.clone(), prog));
+        } else {
+            parsed_sources.push((f.path.clone(), prog));
+        }
+    }
+
+    // Assign module names to .cpp files
+    let mut source_mod_names: Vec<(String, String)> = Vec::new();
+    let mut used_mods: HashSet<String> = HashSet::new();
+    used_mods.insert("common".to_string());
+
+    for (path, prog) in &parsed_sources {
+        let has_main = prog
+            .items
+            .iter()
+            .any(|it| matches!(it, Item::Function(f) if f.name == "main"));
+        let mut mname = if has_main {
+            "main".to_string()
+        } else {
+            file_stem_lower(path)
+        };
+        if !has_main && used_mods.contains(&mname) {
+            let mut idx = 2usize;
+            while used_mods.contains(&format!("{}_{}", mname, idx)) {
+                idx += 1;
+            }
+            mname = format!("{}_{}", mname, idx);
+        }
+        used_mods.insert(mname.clone());
+        source_mod_names.push((path.clone(), mname));
+    }
+
+    let mut cpp_stem_to_mod: HashMap<String, String> = HashMap::new();
+    for (p, m) in &source_mod_names {
+        if m != "main" {
+            cpp_stem_to_mod
+                .entry(file_stem_lower(p))
+                .or_insert_with(|| m.clone());
+        }
+    }
+
+    // Module item buckets
+    let mut mod_items: BTreeMap<String, Vec<Item>> = BTreeMap::new();
+    mod_items.insert("common".to_string(), Vec::new());
+    for (_, m) in &source_mod_names {
+        mod_items.entry(m.clone()).or_default();
+    }
+
+    let mut struct_owner: HashMap<String, String> = HashMap::new();
+    let mut forward_decls_set: HashSet<String> = HashSet::new();
+    let mut shared_globals: HashMap<String, (Type, Expr)> = HashMap::new();
+    let mut out_of_line_static_fields: HashMap<String, Vec<StaticField>> = HashMap::new();
+    let mut header_method_defaults: HashMap<(String, String), Vec<Option<Expr>>> = HashMap::new();
+
+    // 1. Distribute header items
+    for (hpath, prog) in parsed_headers {
+        let hstem = file_stem_lower(&hpath);
+        let paired_mod = cpp_stem_to_mod
+            .get(&hstem)
+            .cloned()
+            .unwrap_or_else(|| "common".to_string());
+
+        for item in prog.items {
+            match item {
+                Item::Struct(s) => {
+                    if s.is_forward_decl {
+                        forward_decls_set.insert(s.name);
+                        continue;
+                    }
+                    struct_owner.insert(s.name.clone(), paired_mod.clone());
+                    mod_items
+                        .entry(paired_mod.clone())
+                        .or_default()
+                        .push(Item::Struct(s));
+                }
+                Item::Enum(e) => {
+                    mod_items
+                        .entry(paired_mod.clone())
+                        .or_default()
+                        .push(Item::Enum(e));
+                }
+                Item::Impl(mut imp) => {
+                    let mut keep_methods = Vec::new();
+                    for m in imp.methods {
+                        if m.is_extern && m.body.is_empty() {
+                            header_method_defaults.insert(
+                                (imp.target.clone(), m.name.clone()),
+                                m.params.iter().map(|p| p.default_val.clone()).collect(),
+                            );
+                        } else {
+                            keep_methods.push(m);
+                        }
+                    }
+                    imp.methods = keep_methods;
+                    if !imp.methods.is_empty() {
+                        let owner = struct_owner
+                            .get(&imp.target)
+                            .cloned()
+                            .unwrap_or_else(|| paired_mod.clone());
+                        mod_items.entry(owner).or_default().push(Item::Impl(imp));
+                    }
+                }
+                Item::Function(mut f) => {
+                    // Header inline / helper functions go to `common` so all modules can use them
+                    f.is_pub = !f.is_static;
+                    mod_items
+                        .entry("common".to_string())
+                        .or_default()
+                        .push(Item::Function(f));
+                }
+                Item::Const(_) | Item::TypeAlias { .. } => {
+                    mod_items.entry("common".to_string()).or_default().push(item);
+                }
+                Item::GlobalVar {
+                    name,
+                    ty,
+                    init,
+                    is_extern: _,
+                    is_static,
+                } => {
+                    if is_static {
+                        mod_items
+                            .entry(paired_mod.clone())
+                            .or_default()
+                            .push(Item::GlobalVar {
+                                name,
+                                ty,
+                                init,
+                                is_extern: false,
+                                is_static: true,
+                            });
+                    } else {
+                        shared_globals.entry(name).or_insert((ty, init));
+                    }
+                }
+            }
+        }
+    }
+
+    // 2. Distribute source (.cpp) items
+    for ((_, prog), (_, mname)) in parsed_sources.into_iter().zip(source_mod_names.iter()) {
+        for item in prog.items {
+            match item {
+                Item::Struct(s) => {
+                    if s.is_forward_decl {
+                        forward_decls_set.insert(s.name);
+                        continue;
+                    }
+                    struct_owner.insert(s.name.clone(), mname.clone());
+                    mod_items
+                        .entry(mname.clone())
+                        .or_default()
+                        .push(Item::Struct(s));
+                }
+                Item::Impl(mut imp) => {
+                    for m in &mut imp.methods {
+                        if let Some(defs) = header_method_defaults.get(&(imp.target.clone(), m.name.clone())) {
+                            for (p, def_opt) in m.params.iter_mut().zip(defs.iter()) {
+                                if p.default_val.is_none() {
+                                    p.default_val = def_opt.clone();
+                                }
+                            }
+                        }
+                    }
+                    // Keep out-of-line methods in the `.cpp` module where they are defined
+                    // (except if the struct is owned by the same module, which is already `mname`
+                    // unless split across multiple `.cpp` files).
+                    mod_items.entry(mname.clone()).or_default().push(Item::Impl(imp));
+                }
+                Item::GlobalVar {
+                    name,
+                    ty,
+                    init,
+                    is_extern,
+                    is_static,
+                } => {
+                    if let Some(rest) = name.strip_prefix("__static_field__") {
+                        if let Some((cls, fld)) = rest.split_once("__") {
+                            out_of_line_static_fields
+                                .entry(cls.to_string())
+                                .or_default()
+                                .push(StaticField {
+                                    name: fld.to_string(),
+                                    ty,
+                                    init,
+                                });
+                            continue;
+                        }
+                    }
+                    if is_static {
+                        mod_items
+                            .entry(mname.clone())
+                            .or_default()
+                            .push(Item::GlobalVar {
+                                name,
+                                ty,
+                                init,
+                                is_extern: false,
+                                is_static: true,
+                            });
+                    } else if !is_extern {
+                        // Defining declaration overrides header `extern` placeholder
+                        shared_globals.insert(name, (ty, init));
+                    } else {
+                        shared_globals.entry(name).or_insert((ty, init));
+                    }
+                }
+                other => {
+                    mod_items.entry(mname.clone()).or_default().push(other);
+                }
+            }
+        }
+    }
+
+    // Attach out-of-line static fields (e.g. `int Worker::count = 0;`) to their structs
+    if !out_of_line_static_fields.is_empty() {
+        for items in mod_items.values_mut() {
+            for it in items.iter_mut() {
+                if let Item::Struct(s) = it {
+                    if let Some(extra) = out_of_line_static_fields.remove(&s.name) {
+                        for sf in extra {
+                            if !s.static_fields.iter().any(|existing| existing.name == sf.name) {
+                                s.static_fields.push(sf);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Emit all shared globals into `common`
+    for (gname, (gty, ginit)) in &shared_globals {
+        mod_items
+            .entry("common".to_string())
+            .or_default()
+            .push(Item::GlobalVar {
+                name: gname.clone(),
+                ty: gty.clone(),
+                init: ginit.clone(),
+                is_extern: false,
+                is_static: false,
+            });
+    }
+
+    let mut fdecls: Vec<String> = forward_decls_set.into_iter().collect();
+    fdecls.sort();
+    analysis.forward_decls = fdecls;
+
+    // Remove empty non-main modules (e.g. empty `common`)
+    let has_common = mod_items.get("common").is_some_and(|v| !v.is_empty());
+    if !has_common {
+        mod_items.remove("common");
+    }
+
+    // Build project-wide SymbolTable from all public/shared items
+    let mut project_items: Vec<Item> = Vec::new();
+    let mut global_poly_roots: HashSet<String> = HashSet::new();
+    let mut global_variadic_fns: HashSet<String> = HashSet::new();
+
+    for items in mod_items.values() {
+        for it in items {
+            match it {
+                Item::Function(f) if f.is_static => {}
+                Item::Struct(s) => {
+                    if let Some(ref r) = s.poly_root {
+                        global_poly_roots.insert(r.clone());
+                    }
+                    project_items.push(it.clone());
+                }
+                Item::Function(f) => {
+                    if f.is_variadic {
+                        global_variadic_fns.insert(f.name.clone());
+                    }
+                    project_items.push(it.clone());
+                }
+                _ => project_items.push(it.clone()),
+            }
+        }
+    }
+
+    let mut project_program = Program {
+        items: project_items,
+    };
+    cpp_lowering::lower_cpp_for_rust(&mut project_program);
+    let project_syms = SymbolTable::from_program(&project_program);
+    normalize::normalize_program(&mut project_program, &project_syms);
+    let project_syms = SymbolTable::from_program(&project_program);
+
+    let mut all_structs: HashMap<String, StructDef> = HashMap::new();
+    for it in &project_program.items {
+        if let Item::Struct(s) = it {
+            if let Some(ref r) = s.poly_root {
+                global_poly_roots.insert(r.clone());
+            }
+            all_structs.insert(s.name.clone(), s.clone());
+        }
+    }
+
+    let shared_global_types: HashMap<String, Type> = shared_globals
+        .iter()
+        .map(|(k, (t, _))| (k.clone(), t.clone()))
+        .collect();
+
+    // Ensure main.rs exists even if user uploaded only libraries/headers
+    if !mod_items.contains_key("main") {
+        mod_items.insert(
+            "main".to_string(),
+            vec![Item::Function(FunctionDef {
+                name: "main".to_string(),
+                receiver: Receiver::None,
+                params: Vec::new(),
+                return_type: Type::Void,
+                body: Vec::new(),
+                is_pub: false,
+                is_const_method: false,
+                is_constructor: false,
+                is_move_ctor: false,
+                is_virtual: false,
+                is_override: false,
+                template_params: Vec::new(),
+                is_variadic: false,
+                is_c_variadic: false,
+                is_coroutine: false,
+                operator_op: None,
+                conv_target: None,
+                is_static: false,
+                is_inline: false,
+                is_extern: false,
+            })],
+        );
+    }
+
+    let all_mod_names: Vec<String> = mod_items.keys().cloned().collect();
+    let non_main_mods: Vec<String> = all_mod_names
+        .iter()
+        .filter(|m| m.as_str() != "main")
+        .cloned()
+        .collect();
+    analysis.modules = all_mod_names.clone();
+
+    let mut out_files: Vec<ProjectFile> = Vec::new();
+
+    // Cargo.toml (Cargo package names allow [a-z0-9_-] and cannot start with a digit or `r#`)
+    let pkg_name = {
+        let mut s: String = project_name
+            .to_ascii_lowercase()
+            .chars()
+            .map(|c| {
+                if c.is_ascii_alphanumeric() || c == '_' || c == '-' {
+                    c
+                } else {
+                    '_'
+                }
+            })
+            .collect();
+        s = s.trim_matches('_').to_string();
+        if s.is_empty() || s.starts_with(|c: char| c.is_ascii_digit() || c == '-') {
+            format!("oxide_{}", s)
+        } else {
+            s
+        }
+    };
+    out_files.push(ProjectFile {
+        path: "Cargo.toml".to_string(),
+        content: format!(
+            "[package]\nname = \"{}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+            pkg_name
+        ),
+    });
+
+    // Generate each module file
+    for (mname, items) in mod_items {
+        let mut prog = Program { items };
+
+        // Module-local symbol table = project_syms + this module's static functions
+        let mut mod_syms = project_syms.clone();
+        for it in &prog.items {
+            if let Item::Function(f) = it {
+                if f.is_static {
+                    mod_syms.functions.insert(
+                        f.name.clone(),
+                        crate::passes::symbols::FunctionSig {
+                            params: f.params.iter().map(|p| p.ty.clone()).collect(),
+                            defaults: f.params.iter().map(|p| p.default_val.clone()).collect(),
+                            return_type: f.return_type.clone(),
+                            receiver: f.receiver,
+                            is_c_variadic: f.is_c_variadic,
+                        },
+                    );
+                }
+            }
+        }
+
+        let mut mod_globals = shared_global_types.clone();
+        for it in &prog.items {
+            if let Item::GlobalVar {
+                name,
+                ty,
+                is_static: true,
+                ..
+            } = it
+            {
+                mod_globals.insert(name.clone(), ty.clone());
+            }
+        }
+
+        // Propagate cross-module poly_root & inherited fields onto structs in this module
+        for it in &mut prog.items {
+            if let Item::Struct(s) = it {
+                if let Some(lowered_s) = all_structs.get(&s.name) {
+                    s.is_polymorphic = lowered_s.is_polymorphic;
+                    s.poly_root = lowered_s.poly_root.clone();
+                    s.fields = lowered_s.fields.clone();
+                }
+            }
+        }
+
+        cpp_lowering::lower_cpp_for_rust_with_structs(&mut prog, &all_structs);
+        normalize::normalize_program(&mut prog, &mod_syms);
+        mutability::infer_mutability(&mut prog, &mod_syms);
+        // Refresh mod_syms with any synthesized default constructors
+        let local_syms = SymbolTable::from_program(&prog);
+        for (k, v) in local_syms.structs {
+            mod_syms.structs.insert(k, v);
+        }
+        for (k, v) in local_syms.methods {
+            mod_syms.methods.insert(k, v);
+        }
+        for (k, v) in local_syms.functions {
+            mod_syms.functions.insert(k, v);
+        }
+
+        let is_main = mname == "main";
+        let use_mods: Vec<String> = non_main_mods
+            .iter()
+            .filter(|m| m.as_str() != mname.as_str())
+            .cloned()
+            .collect();
+
+        let opts = RustModuleOptions {
+            is_module: true,
+            is_main_module: is_main,
+            mod_decls: if is_main { &non_main_mods } else { &[] },
+            use_modules: &use_mods,
+            shared_globals: Some(&mod_globals),
+            global_poly_roots: Some(&global_poly_roots),
+            global_variadic_fns: Some(&global_variadic_fns),
+        };
+        let code = generate_rust_module(&prog, &mod_syms, &opts);
+        let rel_path = if is_main {
+            "src/main.rs".to_string()
+        } else {
+            format!("src/{}.rs", sanitize_rust_ident(&mname))
+        };
+        out_files.push(ProjectFile {
+            path: rel_path,
+            content: code,
+        });
+    }
+
+    // Order output files cleanly: Cargo.toml, src/main.rs, src/common.rs, then alphabetical
+    out_files.sort_by(|a, b| {
+        let rank = |p: &str| match p {
+            "Cargo.toml" => 0,
+            "src/main.rs" => 1,
+            "src/common.rs" => 2,
+            _ => 3,
+        };
+        rank(&a.path)
+            .cmp(&rank(&b.path))
+            .then_with(|| a.path.cmp(&b.path))
+    });
+
+    Ok(ProjectTranspileResult {
+        files: out_files,
+        analysis,
+        total_us: t0.elapsed().as_micros(),
+    })
+}
+
+/// Ensures `Language` is referenced cleanly for future Rust-project extensions.
+pub fn is_supported_project_lang(lang: Language) -> bool {
+    matches!(lang, Language::Cpp)
+}

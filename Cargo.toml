@@ -1,0 +1,19 @@
+[package]
+name = "oxide_bridge"
+version = "1.0.0"
+edition = "2021"
+description = "Fast, zero-dependency bidirectional C++ <-> Rust source-to-source transpiler"
+
+[[bin]]
+name = "oxide-bridge"
+path = "src/main.rs"
+
+[lib]
+name = "oxide_bridge"
+path = "src/lib.rs"
+crate-type = ["rlib", "staticlib"]
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
