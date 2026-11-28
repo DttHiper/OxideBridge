@@ -1,4 +1,5 @@
 use std::env;
+use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
 
@@ -6,8 +7,7 @@ fn main() {
     println!("cargo:rerun-if-changed=desktop/windows/oxidebridge.rc");
     println!("cargo:rerun-if-changed=desktop/windows/OxideBridge.ico");
 
-    let target_os = env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
-    if target_os != "windows" {
+    if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
         return;
     }
 
@@ -25,8 +25,7 @@ fn main() {
 
     if target_env == "gnu" {
         let res_obj = out_dir.join("oxidebridge_res.o");
-        let windres_candidates = ["x86_64-w64-mingw32-windres", "windres"];
-        for tool in windres_candidates {
+        for tool in ["x86_64-w64-mingw32-windres", "windres"] {
             let status = Command::new(tool)
                 .arg("-i")
                 .arg(&rc_path)
@@ -37,26 +36,49 @@ fn main() {
                 .arg("-O")
                 .arg("coff")
                 .status();
-            if let Ok(s) = status {
-                if s.success() {
-                    println!("cargo:rustc-link-arg-bin=OxideBridge={}", res_obj.display());
-                    return;
-                }
+            if status.is_ok_and(|s| s.success()) {
+                println!("cargo:rustc-link-arg-bin=OxideBridge={}", res_obj.display());
+                return;
             }
         }
     } else if target_env == "msvc" {
         let res_file = out_dir.join("oxidebridge.res");
-        let status = Command::new("rc.exe")
+        let rc_tool = find_msvc_rc().unwrap_or_else(|| PathBuf::from("rc.exe"));
+        let status = Command::new(rc_tool)
             .arg("/fo")
             .arg(&res_file)
             .arg("/i")
             .arg(&win_dir)
             .arg(&rc_path)
             .status();
-        if let Ok(s) = status {
-            if s.success() {
-                println!("cargo:rustc-link-arg-bin=OxideBridge={}", res_file.display());
+        if status.is_ok_and(|s| s.success()) {
+            println!("cargo:rustc-link-arg-bin=OxideBridge={}", res_file.display());
+        }
+    }
+}
+
+fn find_msvc_rc() -> Option<PathBuf> {
+    if let Ok(path_var) = env::var("PATH") {
+        for dir in env::split_paths(&path_var) {
+            let candidate = dir.join("rc.exe");
+            if candidate.is_file() {
+                return Some(candidate);
             }
         }
     }
+    let kits_bin = PathBuf::from(r"C:\Program Files (x86)\Windows Kits\10\bin");
+    if let Ok(entries) = fs::read_dir(&kits_bin) {
+        let mut versions: Vec<PathBuf> = entries
+            .filter_map(|e| e.ok().map(|x| x.path()))
+            .filter(|p| p.is_dir())
+            .collect();
+        versions.sort();
+        for ver in versions.into_iter().rev() {
+            let rc = ver.join("x64").join("rc.exe");
+            if rc.is_file() {
+                return Some(rc);
+            }
+        }
+    }
+    None
 }

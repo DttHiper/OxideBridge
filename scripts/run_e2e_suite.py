@@ -6,7 +6,8 @@ import tempfile
 import time
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-BIN = ROOT / "target" / "release" / "oxide-bridge"
+EXE_EXT = ".exe" if sys.platform == "win32" else ""
+BIN = ROOT / "target" / "release" / f"oxide-bridge{EXE_EXT}"
 
 
 def run_cmd(cmd):
@@ -31,8 +32,8 @@ def verify_suite(src_dir: pathlib.Path, out_dir: pathlib.Path, from_lang: str, t
                 results.append((src.name, "TRANSPILE_FAIL", tr_ms, tr.stderr.strip()))
                 continue
 
-            orig_bin = tmp_path / f"{src.stem}_orig"
-            tgt_bin = tmp_path / f"{src.stem}_tgt"
+            orig_bin = tmp_path / f"{src.stem}_orig{EXE_EXT}"
+            tgt_bin = tmp_path / f"{src.stem}_tgt{EXE_EXT}"
 
             if from_lang == "rust":
                 c_orig = run_cmd(["rustc", "-O", str(src), "-o", str(orig_bin)])
@@ -54,7 +55,7 @@ def verify_suite(src_dir: pathlib.Path, out_dir: pathlib.Path, from_lang: str, t
                 results.append((src.name, "RUNTIME_FAIL", tr_ms, r_tgt.stderr.strip()))
                 continue
 
-            if r_orig.stdout == r_tgt.stdout:
+            if r_orig.stdout.replace("\r\n", "\n") == r_tgt.stdout.replace("\r\n", "\n"):
                 results.append((src.name, "PASS", tr_ms, ""))
             else:
                 results.append((src.name, "OUTPUT_MISMATCH", tr_ms, f"Expected:\n{r_orig.stdout}\nGot:\n{r_tgt.stdout}"))

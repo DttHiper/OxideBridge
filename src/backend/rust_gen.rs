@@ -614,7 +614,6 @@ fn static_field_ident(ty: &str, field: &str) -> String {
 }
 
 #[allow(clippy::too_many_arguments)]
-#[allow(clippy::too_many_arguments)]
 fn emit_function_with_opts(
     out: &mut String,
     f: &FunctionDef,
