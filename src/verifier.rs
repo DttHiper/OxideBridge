@@ -42,10 +42,11 @@ pub fn verify_equivalence(
         };
     }
 
+    let bin_ext = if cfg!(windows) { ".exe" } else { "" };
     let orig_src = tmp_dir.join(format!("orig.{}", from.default_extension()));
     let target_src = tmp_dir.join(format!("target.{}", to.default_extension()));
-    let orig_bin = tmp_dir.join("orig_bin");
-    let target_bin = tmp_dir.join("target_bin");
+    let orig_bin = tmp_dir.join(format!("orig_bin{}", bin_ext));
+    let target_bin = tmp_dir.join(format!("target_bin{}", bin_ext));
 
     if let Err(e) = fs::write(&orig_src, orig_code) {
         let _ = fs::remove_dir_all(&tmp_dir);
@@ -94,7 +95,9 @@ pub fn verify_equivalence(
 
     let _ = fs::remove_dir_all(&tmp_dir);
 
-    let success = orig_out == target_out;
+    let orig_norm = orig_out.replace("\r\n", "\n");
+    let target_norm = target_out.replace("\r\n", "\n");
+    let success = orig_norm == target_norm;
     let error = if success {
         None
     } else {
@@ -172,11 +175,12 @@ pub fn verify_cpp_project_equivalence(
         }
     }
 
-    let orig_bin = tmp_dir.join("orig_proj_bin");
-    let target_bin = tmp_dir.join("target_proj_bin");
+    let bin_ext = if cfg!(windows) { ".exe" } else { "" };
+    let orig_bin = tmp_dir.join(format!("orig_proj_bin{}", bin_ext));
+    let target_bin = tmp_dir.join(format!("target_proj_bin{}", bin_ext));
 
     let t0 = Instant::now();
-    let mut cpp_cmd = Command::new(find_compiler("clang++"));
+    let mut cpp_cmd = new_cmd(find_compiler("clang++"));
     cpp_cmd
         .arg("-std=c++20")
         .arg("-O2")
@@ -201,13 +205,13 @@ pub fn verify_cpp_project_equivalence(
         }
         Err(e) => {
             let _ = fs::remove_dir_all(&tmp_dir);
-            return fail_report(format!("Failed to invoke clang++: {}", e));
+            return fail_report(format!("Failed to invoke C++ compiler (clang++/g++): {}", e));
         }
     }
 
     let t1 = Instant::now();
-    let rust_main = rust_dir.join("src/main.rs");
-    let rust_out = Command::new(find_compiler("rustc"))
+    let rust_main = rust_dir.join("src").join("main.rs");
+    let rust_out = new_cmd(find_compiler("rustc"))
         .arg("--edition")
         .arg("2021")
         .arg("-O")
@@ -247,7 +251,9 @@ pub fn verify_cpp_project_equivalence(
     };
 
     let _ = fs::remove_dir_all(&tmp_dir);
-    let success = orig_stdout == target_stdout;
+    let orig_norm = orig_stdout.replace("\r\n", "\n");
+    let target_norm = target_stdout.replace("\r\n", "\n");
+    let success = orig_norm == target_norm;
     let error = if success {
         None
     } else {
@@ -278,26 +284,64 @@ fn fail_report(msg: String) -> VerifyReport {
     }
 }
 
-fn find_compiler(name: &str) -> PathBuf {
+#[allow(unused_mut)]
+fn new_cmd<S: AsRef<std::ffi::OsStr>>(program: S) -> Command {
+    let mut cmd = Command::new(program);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    cmd
+}
+
+fn find_in_path(name: &str) -> Option<PathBuf> {
+    let exe_name = if cfg!(windows) && !name.ends_with(".exe") {
+        format!("{}.exe", name)
+    } else {
+        name.to_string()
+    };
     if let Ok(path_var) = std::env::var("PATH") {
         for dir in std::env::split_paths(&path_var) {
-            let candidate = dir.join(name);
+            let candidate = dir.join(&exe_name);
             if candidate.is_file() {
-                return candidate;
+                return Some(candidate);
             }
         }
     }
+    None
+}
+
+fn find_compiler(name: &str) -> PathBuf {
+    if let Some(p) = find_in_path(name) {
+        return p;
+    }
     if name == "rustc" {
-        if let Ok(home) = std::env::var("HOME") {
-            let cargo_rustc = PathBuf::from(home).join(".cargo/bin/rustc");
+        if let Ok(home) = std::env::var("HOME").or_else(|_| std::env::var("USERPROFILE")) {
+            let bin = if cfg!(windows) { "rustc.exe" } else { "rustc" };
+            let cargo_rustc = PathBuf::from(home).join(".cargo").join("bin").join(bin);
             if cargo_rustc.is_file() {
                 return cargo_rustc;
             }
         }
     } else if name == "clang++" {
-        let sys_clang = PathBuf::from("/usr/bin/clang++");
-        if sys_clang.is_file() {
-            return sys_clang;
+        if cfg!(windows) {
+            let llvm_clang = PathBuf::from(r"C:\Program Files\LLVM\bin\clang++.exe");
+            if llvm_clang.is_file() {
+                return llvm_clang;
+            }
+            if let Some(gpp) = find_in_path("g++") {
+                return gpp;
+            }
+        } else {
+            let sys_clang = PathBuf::from("/usr/bin/clang++");
+            if sys_clang.is_file() {
+                return sys_clang;
+            }
+            if let Some(gpp) = find_in_path("g++") {
+                return gpp;
+            }
         }
     }
     PathBuf::from(name)
@@ -306,13 +350,13 @@ fn find_compiler(name: &str) -> PathBuf {
 fn compile_file(src: &Path, out: &Path, lang: Language) -> (u128, Option<String>) {
     let t0 = Instant::now();
     let output = match lang {
-        Language::Rust => Command::new(find_compiler("rustc"))
+        Language::Rust => new_cmd(find_compiler("rustc"))
             .arg("-O")
             .arg(src)
             .arg("-o")
             .arg(out)
             .output(),
-        Language::Cpp => Command::new(find_compiler("clang++"))
+        Language::Cpp => new_cmd(find_compiler("clang++"))
             .arg("-std=c++20")
             .arg("-O2")
             .arg("-Wall")
@@ -332,7 +376,7 @@ fn compile_file(src: &Path, out: &Path, lang: Language) -> (u128, Option<String>
 }
 
 fn run_binary(bin: &PathBuf) -> Result<String, String> {
-    let output = Command::new(bin)
+    let output = new_cmd(bin)
         .output()
         .map_err(|e| format!("Failed to run binary: {}", e))?;
     if !output.status.success() {

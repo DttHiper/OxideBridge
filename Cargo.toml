@@ -8,6 +8,10 @@ description = "Fast, zero-dependency bidirectional C++ <-> Rust source-to-source
 name = "oxide-bridge"
 path = "src/main.rs"
 
+[[bin]]
+name = "OxideBridge"
+path = "desktop/windows/main.rs"
+
 [lib]
 name = "oxide_bridge"
 path = "src/lib.rs"

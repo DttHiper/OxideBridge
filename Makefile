@@ -1,4 +1,4 @@
-.PHONY: all build test e2e ui app dmg launch clean
+.PHONY: all build test e2e ui app dmg win release-all launch clean
 
 all: build
 
@@ -20,9 +20,14 @@ app:
 dmg:
 	bash desktop/macos/build_dmg.sh
 
+win:
+	bash desktop/windows/build_win.sh
+
+release-all: dmg win
+
 launch: app
 	open OxideBridge.app
 
 clean:
 	cargo clean
-	rm -rf generated OxideBridge.app OxideBridge.dmg
+	rm -rf generated OxideBridge.app OxideBridge.dmg OxideBridge-Windows-x64.zip

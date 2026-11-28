@@ -65,16 +65,28 @@ fn resolve_read_path(rel: &Path) -> PathBuf {
             return candidate;
         }
     }
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(exe_dir) = exe.parent() {
+            let candidate = exe_dir.join(rel);
+            if candidate.exists() {
+                return candidate;
+            }
+        }
+    }
     rel.to_path_buf()
 }
 
 fn resolve_write_dir(rel: &Path) -> PathBuf {
-    let cwd_is_root = std::env::current_dir().is_ok_and(|p| p == Path::new("/"));
+    let cwd_is_root = std::env::current_dir()
+        .is_ok_and(|p| p == Path::new("/") || p.parent().is_none());
     if !cwd_is_root {
         return rel.to_path_buf();
     }
-    if let Ok(home) = std::env::var("HOME") {
-        return PathBuf::from(home).join("Desktop/OxideBridgeOutput").join(rel);
+    if let Ok(home) = std::env::var("HOME").or_else(|_| std::env::var("USERPROFILE")) {
+        return PathBuf::from(home)
+            .join("Desktop")
+            .join("OxideBridgeOutput")
+            .join(rel);
     }
     std::env::temp_dir().join("OxideBridgeOutput").join(rel)
 }
@@ -106,7 +118,7 @@ pub fn run_server(host: &str, port: u16, open_browser: bool) -> Result<(), Strin
     Ok(())
 }
 
-fn open_url(url: &str) {
+pub fn open_url(url: &str) {
     #[cfg(target_os = "macos")]
     {
         let _ = Command::new("open").arg(url).spawn();
@@ -114,6 +126,10 @@ fn open_url(url: &str) {
     #[cfg(target_os = "linux")]
     {
         let _ = Command::new("xdg-open").arg(url).spawn();
+    }
+    #[cfg(target_os = "windows")]
+    {
+        let _ = Command::new("cmd").args(["/C", "start", "", url]).spawn();
     }
 }
 
