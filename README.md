@@ -73,7 +73,26 @@ oxide-bridge/
 
 ---
 
-## Kurulum
+## İndirme ve Kurulum (macOS DMG)
+
+Kaynak koddan derlemek istemiyorsanız hazır macOS kurulum dosyasını (`.dmg`) doğrudan indirip kullanabilirsiniz:
+
+1. GitHub deposunun sağ tarafındaki **Releases** sayfasına gidin ve en güncel sürümden **`OxideBridge.dmg`** dosyasını indirin.
+2. İndirilen **`OxideBridge.dmg`** dosyasına çift tıklayarak disk görüntüsünü açın.
+3. Açılan pencerede **`OxideBridge.app`** simgesini **`Applications` (Uygulamalar)** klasörüne sürükleyip bırakın.
+4. **İlk Açılış (macOS Gatekeeper Uyarısı)**:
+   - Uygulama Apple Developer hesabı olmadan yerel (ad-hoc) imzalandığı için ilk açılışta macOS *"Geliştirici doğrulanamıyor"* uyarısı gösterebilir.
+   - Açmak için **`Applications`** klasöründe `OxideBridge.app` üzerine **sağ tıklayıp → Aç (Open)** seçeneğini seçin ve onaylayın.
+   - Alternatif olarak Terminal üzerinden karantina özniteliğini kaldırıp doğrudan açabilirsiniz:
+     ```bash
+     xattr -cr /Applications/OxideBridge.app
+     open /Applications/OxideBridge.app
+     ```
+   - İlk onaydan sonra uygulama her seferinde normal çift tıklama ile doğrudan açılır.
+
+---
+
+## Kaynak Koddan Kurulum
 
 ### 1. Depoyu Klonlayın
 ```bash
@@ -105,13 +124,16 @@ python3 scripts/run_e2e_suite.py
 make ui
 ```
 
-### Bağımsız macOS Masaüstü Uygulaması (`OxideBridge.app`)
+### Bağımsız macOS Masaüstü Uygulaması (`OxideBridge.app` ve `OxideBridge.dmg`)
 ```bash
 # Yerel macOS uygulamasını derler ve imzalar
 make app
 
 # Uygulamayı açar
 open OxideBridge.app
+
+# Dağıtım için sıkıştırılmış macOS kurulum dosyası (OxideBridge.dmg) oluşturur
+make dmg
 ```
 
 ### Komut Satırı (CLI)

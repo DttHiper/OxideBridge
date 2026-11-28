@@ -9,8 +9,9 @@
 *.o
 *.out
 
-# macOS desktop app bundle & system files
+# macOS desktop app bundle, disk images & system files
 /OxideBridge.app/
+*.dmg
 .DS_Store
 .AppleDouble
 .LSOverride

@@ -1,4 +1,4 @@
-.PHONY: all build test e2e ui app launch clean
+.PHONY: all build test e2e ui app dmg launch clean
 
 all: build
 
@@ -17,9 +17,12 @@ ui: build
 app:
 	bash desktop/macos/build_app.sh
 
+dmg:
+	bash desktop/macos/build_dmg.sh
+
 launch: app
 	open OxideBridge.app
 
 clean:
 	cargo clean
-	rm -rf generated OxideBridge.app
+	rm -rf generated OxideBridge.app OxideBridge.dmg
