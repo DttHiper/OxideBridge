@@ -1061,3 +1061,304 @@ fn test_verify_prefixed_nested_cpp_project() {
         rep.error.unwrap_or_default()
     );
 }
+
+#[test]
+fn test_rust_multifile_project_e2e_all_cpp_stds() {
+    let dir = Path::new("examples/rust_multifile_project");
+    let mut files = Vec::new();
+    oxide_bridge::project::collect_rust_project_dir_files(dir, dir, &mut files);
+    assert!(files.len() >= 4);
+
+    for std_ver in ["c++17", "c++20", "c++23"] {
+        let res = oxide_bridge::project::transpile_rust_project(
+            "rust_multifile_project",
+            &files,
+            std_ver,
+            true,
+        )
+        .unwrap_or_else(|e| panic!("transpile failed for {}: {}", std_ver, e));
+        let rep = verifier::verify_rust_project_equivalence(&files, &res.files, Some(std_ver));
+        assert!(
+            rep.success,
+            "rust_multifile_project failed under {}:\n{}",
+            std_ver,
+            rep.error.unwrap_or_default()
+        );
+        assert!(rep.orig_bin_bytes > 0 && rep.target_bin_bytes > 0);
+    }
+}
+
+#[test]
+fn test_rust_multifile_vm_e2e_all_cpp_stds() {
+    let dir = Path::new("examples/rust_multifile_vm");
+    let mut files = Vec::new();
+    oxide_bridge::project::collect_rust_project_dir_files(dir, dir, &mut files);
+    assert!(files.len() >= 4);
+
+    for std_ver in ["c++17", "c++20", "c++23"] {
+        let res = oxide_bridge::project::transpile_rust_project(
+            "rust_multifile_vm",
+            &files,
+            std_ver,
+            true,
+        )
+        .unwrap_or_else(|e| panic!("transpile failed for {}: {}", std_ver, e));
+        let rep = verifier::verify_rust_project_equivalence(&files, &res.files, Some(std_ver));
+        assert!(
+            rep.success,
+            "rust_multifile_vm failed under {}:\n{}",
+            std_ver,
+            rep.error.unwrap_or_default()
+        );
+    }
+}
+
+#[test]
+fn test_rust_multifile_adversarial_opposite_patterns() {
+    // Contrasting adversarial crate:
+    // - colliding private `helper()` in two modules
+    // - colliding `pub fn eval()` in two modules (called via `mod_a::eval` vs `mod_b::eval`)
+    // - generic `Ring<T>`, recursive `Box<Node>`, BTreeMap + HashSet
+    // - C++ keyword names (`class`, `template`, `operator`)
+    // - `pub(crate)` visibility + inline `mod inner { ... }`
+    let files = vec![
+        oxide_bridge::project::ProjectFile {
+            path: "src/mod_a.rs".into(),
+            content: r#"
+use std::collections::BTreeMap;
+
+fn helper(x: i32) -> i32 { x + 10 }
+
+pub fn eval(x: i32) -> i32 { helper(x) }
+
+pub struct Ring<T> {
+    pub items: Vec<T>,
+}
+
+impl<T> Ring<T> {
+    pub fn new() -> Self {
+        Ring { items: Vec::new() }
+    }
+    pub fn push_val(&mut self, v: T) {
+        self.items.push(v);
+    }
+    pub fn count(&self) -> usize {
+        self.items.len()
+    }
+}
+
+pub fn count_freqs(nums: Vec<i32>) -> BTreeMap<i32, i32> {
+    let mut m: BTreeMap<i32, i32> = BTreeMap::new();
+    for n in nums {
+        let cur = *m.get(&n).unwrap_or(&0);
+        m.insert(n, cur + 1);
+    }
+    m
+}
+"#.into(),
+        },
+        oxide_bridge::project::ProjectFile {
+            path: "src/mod_b.rs".into(),
+            content: r#"
+use std::collections::HashSet;
+
+fn helper(x: i32) -> i32 { x * 3 }
+
+pub(crate) fn eval(x: i32) -> i32 { helper(x) + 1 }
+
+pub enum Node {
+    Leaf(i32),
+    Pair(Box<Node>, Box<Node>),
+}
+
+impl Node {
+    pub fn sum(&self) -> i32 {
+        match self {
+            Node::Leaf(v) => *v,
+            Node::Pair(l, r) => l.sum() + r.sum(),
+        }
+    }
+}
+
+pub mod inner {
+    use std::collections::HashSet;
+    pub fn unique_count(vals: Vec<i32>) -> usize {
+        let mut s: HashSet<i32> = HashSet::new();
+        for v in vals {
+            s.insert(v);
+        }
+        s.len()
+    }
+}
+"#.into(),
+        },
+        oxide_bridge::project::ProjectFile {
+            path: "src/main.rs".into(),
+            content: r#"
+mod mod_a;
+mod mod_b;
+
+use mod_a::{Ring, count_freqs};
+use mod_b::Node;
+use mod_b::inner::unique_count;
+
+fn main() {
+    let mut ring: Ring<i32> = Ring::<i32>::new();
+    let class = mod_a::eval(5);
+    let template = mod_b::eval(5);
+    ring.push_val(class);
+    ring.push_val(template);
+
+    let tree = Node::Pair(
+        Box::new(Node::Leaf(class)),
+        Box::new(Node::Leaf(template)),
+    );
+    let freqs = count_freqs(vec![1, 2, 1, 3, 2, 1]);
+    let uniq = unique_count(vec![10, 20, 10, 30]);
+    println!(
+        "class={} template={} ring={} tree={} f1={} uniq={}",
+        class,
+        template,
+        ring.count(),
+        tree.sum(),
+        *freqs.get(&1).unwrap_or(&0),
+        uniq
+    );
+}
+"#.into(),
+        },
+    ];
+
+    let res = oxide_bridge::project::transpile_rust_project("adversarial_rs", &files, "c++20", true)
+        .expect("adversarial transpile failed");
+    let rep = verifier::verify_rust_project_equivalence(&files, &res.files, Some("c++20"));
+    assert!(
+        rep.success,
+        "Adversarial Rust multifile verify failed:\n{}",
+        rep.error.unwrap_or_default()
+    );
+
+    // Also verify IR dump works on every file
+    for f in &files {
+        let ir = oxide_bridge::project::dump_rust_project_file_ir(&files, Some(&f.path))
+            .unwrap_or_else(|e| panic!("IR dump failed for {}: {}", f.path, e));
+        assert!(!ir.trim().is_empty());
+    }
+}
+
+#[test]
+fn test_batch_multifile_rust_and_cpp_projects() {
+    for (proj, expect_file) in [
+        ("cpp_multifile_project", "Cargo.toml"),
+        ("rust_multifile_project", "CMakeLists.txt"),
+    ] {
+        let out_dir = std::env::temp_dir().join(format!(
+            "oxidebridge_batch_bi_{}_{}",
+            proj,
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&out_dir);
+        let payload = JsonValue::Object(vec![
+            ("input_dir".into(), JsonValue::Str(format!("examples/{}", proj))),
+            ("output_dir".into(), JsonValue::Str(out_dir.to_string_lossy().into_owned())),
+            ("to".into(), JsonValue::Str("auto".into())),
+            ("verify".into(), JsonValue::Bool(true)),
+        ])
+        .to_json_string();
+        let (h, b) = http_post("/api/batch", &payload);
+        assert!(h.contains("200 OK"));
+        let res = parse_json(&b).unwrap();
+        assert_eq!(res.get_bool("ok"), Some(true));
+        assert_eq!(res.get_bool("project_mode"), Some(true));
+        assert_eq!(res.get("total"), res.get("passed"), "res={}", b);
+        assert!(out_dir.join(expect_file).is_file());
+        let _ = fs::remove_dir_all(&out_dir);
+    }
+}
+
+#[test]
+fn test_formatter_and_quality_analyzer() {
+    let messy_rust = "fn main(){let x=1;println!(\"{}\",x);}";
+    let fmt = oxide_bridge::formatter::format_code(messy_rust, Language::Rust);
+    assert!(fmt.formatted, "rustfmt should format messy rust: {:?}", fmt.message);
+    assert!(fmt.code.contains("fn main() {\n"));
+
+    let safe_q = oxide_bridge::analyzer::analyze_code("fn f() -> i32 { 42 }\n", Language::Rust, true);
+    assert_eq!(safe_q.score, 100);
+    assert_eq!(safe_q.grade, "A+");
+
+    let unsafe_rs = "fn f() { unsafe { let p: *mut i32 = std::ptr::null_mut(); } }\n";
+    let strict_q = oxide_bridge::analyzer::analyze_code(unsafe_rs, Language::Rust, true);
+    assert!(strict_q.score < 85 && strict_q.unsafe_blocks >= 1 && !strict_q.warnings.is_empty());
+
+    let modern_cpp = "#include <vector>\nstd::vector<int> v;\n";
+    let legacy_cpp = "int* p = new int(5); free(p);\n";
+    let mq = oxide_bridge::analyzer::analyze_code(modern_cpp, Language::Cpp, false);
+    let lq = oxide_bridge::analyzer::analyze_code(legacy_cpp, Language::Cpp, false);
+    assert!(mq.score > lq.score);
+}
+
+#[test]
+fn test_benchmark_metrics_and_semver_checker() {
+    let rs = "fn main() {\n    let mut s = 0;\n    for i in 0..100 { s += i; }\n    println!(\"{}\", s);\n}\n";
+    let cpp = transpile(rs, Language::Rust, Language::Cpp).unwrap().code;
+    let rep = verifier::verify_equivalence(rs, Language::Rust, &cpp, Language::Cpp);
+    assert!(rep.success);
+    assert!(rep.orig_bin_bytes > 0 && rep.target_bin_bytes > 0);
+    assert!(rep.orig_run_us > 0 && rep.target_run_us > 0);
+
+    assert!(oxide_bridge::server::is_newer_semver("1.1.0", "v1.1.1"));
+    assert!(oxide_bridge::server::is_newer_semver("1.1.0", "1.2.0"));
+    assert!(oxide_bridge::server::is_newer_semver("1.1.0", "2.0.0"));
+    assert!(!oxide_bridge::server::is_newer_semver("1.1.0", "v1.1.0"));
+    assert!(!oxide_bridge::server::is_newer_semver("1.1.0", "v1.0.9"));
+}
+
+#[test]
+fn test_cli_watch_mode_single_and_multifile() {
+    let bin = env!("CARGO_BIN_EXE_oxide-bridge");
+    let base = std::env::temp_dir().join(format!("oxidebridge_watch_test_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&base);
+    fs::create_dir_all(&base).unwrap();
+
+    // 1. Single-file watch
+    let in_rs = base.join("single.rs");
+    let out_cpp = base.join("single.cpp");
+    fs::write(&in_rs, "fn main() { println!(\"w1\"); }\n").unwrap();
+    let st1 = std::process::Command::new(bin)
+        .args([
+            "watch",
+            in_rs.to_str().unwrap(),
+            out_cpp.to_str().unwrap(),
+            "--verify",
+            "--interval",
+            "100",
+            "--max-cycles",
+            "2",
+        ])
+        .status()
+        .unwrap();
+    assert!(st1.success());
+    assert!(out_cpp.is_file());
+
+    // 2. Multi-file Rust watch
+    let out_cpp_proj = base.join("out_cpp_proj");
+    let st2 = std::process::Command::new(bin)
+        .args([
+            "watch",
+            "examples/rust_multifile_project",
+            out_cpp_proj.to_str().unwrap(),
+            "--verify",
+            "--interval",
+            "100",
+            "--max-cycles",
+            "2",
+        ])
+        .status()
+        .unwrap();
+    assert!(st2.success());
+    assert!(out_cpp_proj.join("CMakeLists.txt").is_file());
+    assert!(out_cpp_proj.join("src").join("main.cpp").is_file());
+
+    let _ = fs::remove_dir_all(&base);
+}

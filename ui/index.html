@@ -45,6 +45,12 @@
           <button class="ui-lang-btn active" data-ui-lang="en" type="button" title="English">EN</button>
           <button class="ui-lang-btn" data-ui-lang="tr" type="button" title="Türkçe">TR</button>
         </div>
+        <button class="icon-btn" id="settings-toggle" title="Settings &amp; Updates" data-i18n-title="settings_title" aria-label="Settings" data-i18n-aria="settings_title">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="12" cy="12" r="3"></circle>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+          </svg>
+        </button>
         <button class="icon-btn" id="theme-toggle" title="Toggle Theme (Dark / Light)" data-i18n-title="theme_title" aria-label="Toggle Theme" data-i18n-aria="theme_aria">
           <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <circle cx="12" cy="12" r="4"></circle>
@@ -56,6 +62,42 @@
         </button>
       </div>
     </header>
+
+    <!-- Settings Drawer -->
+    <div class="settings-popover hidden" id="settings-drawer" role="dialog" aria-label="Settings" data-i18n-aria="settings_title">
+      <div class="settings-header">
+        <strong data-i18n="settings_heading">Transpiler Settings</strong>
+        <button class="btn-mini" id="close-settings-btn" data-i18n="btn_close">Close</button>
+      </div>
+      <div class="settings-body">
+        <label class="setting-row">
+          <span data-i18n="setting_cpp_std">Target C++ Standard</span>
+          <select id="setting-cpp-std">
+            <option value="c++17">C++17</option>
+            <option value="c++20" selected>C++20</option>
+            <option value="c++23">C++23</option>
+          </select>
+        </label>
+        <label class="setting-check">
+          <input type="checkbox" id="setting-auto-format" />
+          <span data-i18n="setting_auto_format">Auto-format output (rustfmt / clang-format)</span>
+        </label>
+        <label class="setting-check">
+          <input type="checkbox" id="setting-strict-safe" />
+          <span data-i18n="setting_strict_safe">Strict Safe Rust scoring</span>
+        </label>
+        <label class="setting-check">
+          <input type="checkbox" id="setting-preserve-comments" checked />
+          <span data-i18n="setting_preserve_comments">Emit generated file header comment</span>
+        </label>
+        <div class="settings-divider"></div>
+        <div class="update-row">
+          <span class="meta-chip" id="app-version-chip">v1.1.0</span>
+          <button class="btn btn-secondary btn-sm" id="check-update-btn" data-i18n="btn_check_update">Check for Updates</button>
+        </div>
+        <div class="update-status hidden" id="update-status"></div>
+      </div>
+    </div>
 
     <!-- Main Workspace -->
     <main class="workspace">
@@ -93,9 +135,13 @@
 
             <div class="project-only-controls hidden" id="project-controls">
               <div class="lang-switch">
-                <span class="lang-badge cpp">C++</span>
-                <span class="mode-arrow">→</span>
-                <span class="lang-badge rust">Rust Crate</span>
+                <span class="lang-badge cpp" id="proj-from-badge">C++</span>
+                <button class="swap-btn" id="project-swap-btn" title="Swap Project Direction" data-i18n-title="swap_title" aria-label="Swap Project Direction" data-i18n-aria="swap_title">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M7 16V4m0 0L3 8m4-4l4 4M17 8v12m0 0l4-4m-4 4l-4-4"></path>
+                  </svg>
+                </button>
+                <span class="lang-badge rust" id="proj-to-badge">Rust Crate</span>
               </div>
 
               <div class="select-wrap">
@@ -106,7 +152,7 @@
 
               <label class="btn btn-ghost" for="multi-file-upload">
                 <span data-i18n="select_files">Select Files</span>
-                <input type="file" id="multi-file-upload" multiple accept=".h,.hpp,.hh,.hxx,.cpp,.cc,.cxx,.c" hidden />
+                <input type="file" id="multi-file-upload" multiple accept=".h,.hpp,.hh,.hxx,.cpp,.cc,.cxx,.c,.rs" hidden />
               </label>
 
               <button class="btn btn-ghost" id="select-project-folder-btn" type="button" data-i18n="select_folder">Select Folder</button>
@@ -182,6 +228,7 @@
               </div>
               <div class="pane-actions">
                 <span class="meta-chip" id="dst-meta">0 lines</span>
+                <button class="btn-mini" id="format-btn" data-i18n="btn_format">Format</button>
                 <button class="btn-mini" id="copy-btn" data-i18n="btn_copy">Copy</button>
                 <button class="btn-mini" id="download-btn" data-i18n="btn_download">Download</button>
                 <button class="btn-mini btn-accent hidden" id="download-zip-btn" data-i18n="btn_download_zip">Download ZIP</button>
@@ -208,6 +255,7 @@
             <button class="btn-mini" id="close-verify-btn" data-i18n="btn_close">Close</button>
           </div>
           <div class="verify-body" id="verify-body">
+            <div class="benchmark-grid hidden" id="benchmark-grid"></div>
             <div class="stdout-grid" id="stdout-grid">
               <div class="stdout-card">
                 <div class="stdout-label" data-i18n="orig_stdout_label">Original Output (stdout)</div>
@@ -230,7 +278,9 @@
             <div class="tel-item"><span data-i18n="stat_codegen">Codegen</span><strong id="stat-codegen">—</strong></div>
             <div class="tel-item accent"><span data-i18n="stat_total">Total</span><strong id="stat-total">—</strong></div>
             <div class="tel-item"><span data-i18n="stat_items">IR Items</span><strong id="stat-items">—</strong></div>
+            <button class="quality-pill hidden" id="quality-badge" type="button" title="Safety / Modernity Score"></button>
           </div>
+          <div class="quality-popover hidden" id="quality-popover"></div>
           <div class="tel-status" id="transpile-status" data-i18n="status_ready">Ready</div>
         </footer>
       </section>
@@ -265,6 +315,9 @@
             </button>
             <button class="btn btn-ghost preset-btn" data-in="examples/cpp_multifile_project" data-out="generated/rust_crate" data-to="rust">
               examples/cpp_multifile_project → Rust Crate
+            </button>
+            <button class="btn btn-ghost preset-btn" data-in="examples/rust_multifile_project" data-out="generated/cpp_project" data-to="cpp">
+              examples/rust_multifile_project → C++20 Project
             </button>
           </div>
           <div class="batch-form">

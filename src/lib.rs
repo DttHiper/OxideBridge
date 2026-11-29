@@ -1,5 +1,7 @@
+pub mod analyzer;
 pub mod backend;
 pub mod diagnostics;
+pub mod formatter;
 pub mod frontend;
 pub mod ir;
 pub mod json;
@@ -33,6 +35,17 @@ pub fn transpile(
     from: Language,
     to: Language,
 ) -> Result<TranspileResult, TranspileError> {
+    transpile_with_options(source, from, to, "c++20", true)
+}
+
+/// Transpiles source code with explicit target C++ standard and header-comment options.
+pub fn transpile_with_options(
+    source: &str,
+    from: Language,
+    to: Language,
+    cpp_std: &str,
+    emit_header_comment: bool,
+) -> Result<TranspileResult, TranspileError> {
     let t0 = Instant::now();
 
     let mut program = match from {
@@ -45,7 +58,12 @@ pub fn transpile(
     let t2 = Instant::now();
 
     let code = match to {
-        Language::Cpp => backend::cpp_gen::generate_cpp(&program, &syms),
+        Language::Cpp => backend::cpp_gen::generate_cpp_with_options(
+            &program,
+            &syms,
+            cpp_std,
+            emit_header_comment,
+        ),
         Language::Rust => backend::rust_gen::generate_rust(&program, &syms),
     };
     let t3 = Instant::now();

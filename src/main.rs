@@ -1,9 +1,11 @@
 use oxide_bridge::diagnostics::Language;
 use oxide_bridge::{dump_ir, server, transpile, verifier};
+use std::collections::HashMap;
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process;
+use std::time::{Duration, SystemTime};
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -14,7 +16,8 @@ fn print_help() {
           oxide-bridge ui [--port <PORT>] [--host <HOST>] [--open]\n\
           oxide-bridge transpile <input> [-o <output>] [--from cpp|rust] [--to rust|cpp] [--verify] [--stats]\n\
           oxide-bridge verify <input> [--from cpp|rust] [--to rust|cpp]\n\
-          oxide-bridge batch <input_dir> <output_dir> [--to cpp|rust] [--verify]\n\
+          oxide-bridge batch <input_dir> <output_dir> [--to cpp|rust] [--cpp-std c++17|c++20|c++23] [--verify]\n\
+          oxide-bridge watch <input> <output> [--to cpp|rust] [--cpp-std c++17|c++20|c++23] [--verify] [--interval <ms>] [--max-cycles <N>]\n\
           oxide-bridge dump-ir <input> [--from cpp|rust]\n\
           oxide-bridge --help | --version",
         VERSION
@@ -45,6 +48,7 @@ fn main() {
         "transpile" => cmd_transpile(rest),
         "verify" => cmd_verify(rest),
         "batch" => cmd_batch(rest),
+        "watch" => cmd_watch(rest),
         "dump-ir" => cmd_dump_ir(rest),
         other => {
             eprintln!("Unknown subcommand '{}'. Use --help for usage.", other);
@@ -251,12 +255,13 @@ fn cmd_verify(args: &[String]) -> i32 {
 
 fn cmd_batch(args: &[String]) -> i32 {
     if args.len() < 2 {
-        eprintln!("Usage: oxide-bridge batch <input_dir> <output_dir> [--to cpp|rust] [--verify]");
+        eprintln!("Usage: oxide-bridge batch <input_dir> <output_dir> [--to cpp|rust] [--cpp-std c++17|c++20|c++23] [--verify]");
         return 1;
     }
     let in_dir = PathBuf::from(&args[0]);
     let out_dir = PathBuf::from(&args[1]);
     let mut to_override: Option<Language> = None;
+    let mut cpp_std = String::from("c++20");
     let mut verify = false;
 
     let mut i = 2;
@@ -265,6 +270,12 @@ fn cmd_batch(args: &[String]) -> i32 {
             "--to" => {
                 i += 1;
                 to_override = args.get(i).and_then(|s| Language::from_str_name(s));
+            }
+            "--cpp-std" => {
+                i += 1;
+                if let Some(s) = args.get(i) {
+                    cpp_std = s.clone();
+                }
             }
             "--verify" => verify = true,
             flag => {
@@ -306,7 +317,74 @@ fn cmd_batch(args: &[String]) -> i32 {
             }
         }
         if verify {
-            let rep = verifier::verify_cpp_project_equivalence(&cpp_files, &res.files);
+            let rep = verifier::verify_cpp_project_equivalence_with_std(
+                &cpp_files,
+                &res.files,
+                Some(&cpp_std),
+            );
+            if rep.success {
+                println!(
+                    "PASS project {:?} -> {:?} ({} files, {}us, compile {}ms/{}ms)",
+                    project_name,
+                    out_dir,
+                    res.files.len(),
+                    res.total_us,
+                    rep.orig_compile_ms,
+                    rep.target_compile_ms
+                );
+                return 0;
+            } else {
+                eprintln!("FAIL project {:?}:\n{}", project_name, rep.error.unwrap_or_default());
+                return 1;
+            }
+        } else {
+            println!(
+                "OK   project {:?} -> {:?} ({} files, {}us)",
+                project_name,
+                out_dir,
+                res.files.len(),
+                res.total_us
+            );
+            return 0;
+        }
+    }
+
+    if to_override != Some(Language::Rust) && oxide_bridge::project::is_multifile_rust_dir(&in_dir) {
+        let mut rs_files = Vec::new();
+        oxide_bridge::project::collect_rust_project_dir_files(&in_dir, &in_dir, &mut rs_files);
+        let project_name = in_dir
+            .file_name()
+            .and_then(|s| s.to_str())
+            .filter(|s| !s.is_empty())
+            .unwrap_or("oxide_project");
+        let res = match oxide_bridge::project::transpile_rust_project(
+            project_name,
+            &rs_files,
+            &cpp_std,
+            true,
+        ) {
+            Ok(r) => r,
+            Err(e) => {
+                eprintln!("FAIL project {:?}: {}", in_dir, e);
+                return 1;
+            }
+        };
+        for f in &res.files {
+            let dest = out_dir.join(f.path.trim_start_matches('/'));
+            if let Some(parent) = dest.parent() {
+                let _ = fs::create_dir_all(parent);
+            }
+            if let Err(e) = fs::write(&dest, &f.content) {
+                eprintln!("FAIL writing {:?}: {}", dest, e);
+                return 1;
+            }
+        }
+        if verify {
+            let rep = verifier::verify_rust_project_equivalence(
+                &rs_files,
+                &res.files,
+                Some(&cpp_std),
+            );
             if rep.success {
                 println!(
                     "PASS project {:?} -> {:?} ({} files, {}us, compile {}ms/{}ms)",
@@ -410,6 +488,207 @@ fn cmd_batch(args: &[String]) -> i32 {
 
     println!("Batch complete: {}/{} succeeded.", passed, total);
     if passed == total && total > 0 { 0 } else { 1 }
+}
+
+fn snapshot_watch_mtimes(path: &Path, out: &mut HashMap<PathBuf, (SystemTime, u64)>) {
+    if path.is_file() {
+        if let Ok(meta) = fs::metadata(path) {
+            let mtime = meta.modified().unwrap_or(SystemTime::UNIX_EPOCH);
+            out.insert(path.to_path_buf(), (mtime, meta.len()));
+        }
+        return;
+    }
+    let Ok(rd) = fs::read_dir(path) else {
+        return;
+    };
+    for entry in rd.flatten() {
+        let p = entry.path();
+        if p.is_dir() {
+            let name = p.file_name().and_then(|s| s.to_str()).unwrap_or("");
+            if !matches!(name, "target" | ".git" | "node_modules") {
+                snapshot_watch_mtimes(&p, out);
+            }
+        } else if p.is_file() {
+            let ext = p
+                .extension()
+                .and_then(|e| e.to_str())
+                .unwrap_or("")
+                .to_ascii_lowercase();
+            if matches!(ext.as_str(), "cpp" | "cc" | "cxx" | "h" | "hpp" | "hh" | "hxx" | "c" | "rs") {
+                if let Ok(meta) = fs::metadata(&p) {
+                    let mtime = meta.modified().unwrap_or(SystemTime::UNIX_EPOCH);
+                    out.insert(p, (mtime, meta.len()));
+                }
+            }
+        }
+    }
+}
+
+fn run_watch_once(
+    input: &Path,
+    output: &Path,
+    to_override: Option<Language>,
+    cpp_std: &str,
+    verify: bool,
+) -> i32 {
+    if input.is_file() {
+        let Some(from_lang) = infer_lang(input) else {
+            eprintln!("[watch] Cannot infer language for {:?}", input);
+            return 1;
+        };
+        let to_lang = to_override.unwrap_or_else(|| from_lang.opposite());
+        let src = match fs::read_to_string(input) {
+            Ok(s) => s,
+            Err(e) => {
+                eprintln!("[watch] Read error {:?}: {}", input, e);
+                return 1;
+            }
+        };
+        let res = match oxide_bridge::transpile_with_options(&src, from_lang, to_lang, cpp_std, true) {
+            Ok(r) => r,
+            Err(e) => {
+                eprintln!("[watch] Transpile error: {}", e);
+                return 1;
+            }
+        };
+        let out_file = if output.is_dir() {
+            let stem = input.file_stem().and_then(|s| s.to_str()).unwrap_or("out");
+            output.join(format!("{}.{}", stem, to_lang.default_extension()))
+        } else {
+            output.to_path_buf()
+        };
+        if let Some(parent) = out_file.parent() {
+            if !parent.as_os_str().is_empty() {
+                let _ = fs::create_dir_all(parent);
+            }
+        }
+        if let Err(e) = fs::write(&out_file, &res.code) {
+            eprintln!("[watch] Write error {:?}: {}", out_file, e);
+            return 1;
+        }
+        if verify {
+            let rep = verifier::verify_equivalence_with_std(&src, from_lang, &res.code, to_lang, Some(cpp_std));
+            if rep.success {
+                println!(
+                    "[watch] PASS {:?} -> {:?} ({}us, run {}us/{}us)",
+                    input.file_name().unwrap_or_default(),
+                    out_file.file_name().unwrap_or_default(),
+                    res.stats.total_us,
+                    rep.orig_run_us,
+                    rep.target_run_us
+                );
+                return 0;
+            } else {
+                eprintln!("[watch] FAIL verify:\n{}", rep.error.unwrap_or_default());
+                return 1;
+            }
+        }
+        println!(
+            "[watch] OK {:?} -> {:?} ({}us)",
+            input.file_name().unwrap_or_default(),
+            out_file.file_name().unwrap_or_default(),
+            res.stats.total_us
+        );
+        return 0;
+    }
+
+    let mut batch_args = vec![
+        input.to_string_lossy().into_owned(),
+        output.to_string_lossy().into_owned(),
+        "--cpp-std".to_string(),
+        cpp_std.to_string(),
+    ];
+    if let Some(t) = to_override {
+        batch_args.push("--to".to_string());
+        batch_args.push(match t {
+            Language::Cpp => "cpp".to_string(),
+            Language::Rust => "rust".to_string(),
+        });
+    }
+    if verify {
+        batch_args.push("--verify".to_string());
+    }
+    cmd_batch(&batch_args)
+}
+
+fn cmd_watch(args: &[String]) -> i32 {
+    if args.len() < 2 {
+        eprintln!(
+            "Usage: oxide-bridge watch <input> <output> [--to cpp|rust] [--cpp-std c++17|c++20|c++23] [--verify] [--interval <ms>] [--max-cycles <N>]"
+        );
+        return 1;
+    }
+    let input = PathBuf::from(&args[0]);
+    let output = PathBuf::from(&args[1]);
+    let mut to_override: Option<Language> = None;
+    let mut cpp_std = String::from("c++20");
+    let mut verify = false;
+    let mut interval_ms: u64 = 500;
+    let mut max_cycles: Option<usize> = None;
+
+    let mut i = 2;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--to" => {
+                i += 1;
+                to_override = args.get(i).and_then(|s| Language::from_str_name(s));
+            }
+            "--cpp-std" => {
+                i += 1;
+                if let Some(s) = args.get(i) {
+                    cpp_std = s.clone();
+                }
+            }
+            "--verify" => verify = true,
+            "--interval" => {
+                i += 1;
+                if let Some(ms) = args.get(i).and_then(|s| s.parse::<u64>().ok()) {
+                    interval_ms = ms.max(50);
+                }
+            }
+            "--max-cycles" => {
+                i += 1;
+                if let Some(n) = args.get(i).and_then(|s| s.parse::<usize>().ok()) {
+                    max_cycles = Some(n);
+                }
+            }
+            flag => {
+                eprintln!("Unknown flag '{}'", flag);
+                return 1;
+            }
+        }
+        i += 1;
+    }
+
+    if !input.exists() {
+        eprintln!("Watch input path does not exist: {:?}", input);
+        return 1;
+    }
+
+    println!("[watch] Watching {:?} -> {:?} (poll {}ms)", input, output, interval_ms);
+    let mut prev = HashMap::new();
+    snapshot_watch_mtimes(&input, &mut prev);
+    let mut last_code = run_watch_once(&input, &output, to_override, &cpp_std, verify);
+    let mut cycles = 1usize;
+
+    loop {
+        if let Some(limit) = max_cycles {
+            if cycles >= limit {
+                return last_code;
+            }
+        }
+        std::thread::sleep(Duration::from_millis(interval_ms));
+        let mut curr = HashMap::new();
+        snapshot_watch_mtimes(&input, &mut curr);
+        if curr != prev {
+            prev = curr;
+            cycles += 1;
+            println!("[watch] Change detected, rebuilding...");
+            last_code = run_watch_once(&input, &output, to_override, &cpp_std, verify);
+        } else if max_cycles.is_some() {
+            cycles += 1;
+        }
+    }
 }
 
 fn cmd_dump_ir(args: &[String]) -> i32 {

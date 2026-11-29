@@ -130,6 +130,30 @@
       zip_dl_fail: "Failed to download ZIP",
       zip_dl_ok: "Rust project downloaded as ZIP",
       zip_dl_err: "Error downloading ZIP",
+      settings_title: "Settings & Updates",
+      settings_heading: "Transpiler Settings",
+      setting_cpp_std: "Target C++ Standard",
+      setting_auto_format: "Auto-format output (rustfmt / clang-format)",
+      setting_strict_safe: "Strict Safe Rust scoring",
+      setting_preserve_comments: "Emit generated file header comment",
+      btn_check_update: "Check for Updates",
+      btn_format: "Format",
+      fmt_ok: "Formatted with {tool}",
+      fmt_unavailable: "Formatter unavailable ({msg})",
+      update_checking: "Checking GitHub Releases...",
+      update_latest: "You are on the latest version (v{version}).",
+      update_avail: "New version available: {latest} (current v{current})",
+      update_err: "Could not check updates: {err}",
+      update_open_btn: "Open Release Page",
+      bench_compile: "Compile Time",
+      bench_runtime: "Execution Time",
+      bench_size: "Binary Size",
+      quality_safety: "Safe",
+      quality_modernity: "Modern",
+      proj_cpp_group: "C++ → Rust Crate",
+      proj_rs_group: "Rust Crate → C++",
+      rust_crate_badge: "Rust Crate",
+      cpp_proj_badge: "C++ Project",
     },
     tr: {
       brand_sub: "C++ ↔ Rust Stüdyo",
@@ -259,6 +283,30 @@
       zip_dl_fail: "ZIP indirilemedi",
       zip_dl_ok: "Rust projesi ZIP olarak indirildi",
       zip_dl_err: "ZIP indirme sırasında hata oluştu",
+      settings_title: "Ayarlar ve Güncellemeler",
+      settings_heading: "Çevirici Ayarları",
+      setting_cpp_std: "Hedef C++ Standardı",
+      setting_auto_format: "Çıktıyı otomatik biçimlendir (rustfmt / clang-format)",
+      setting_strict_safe: "Katı Güvenli Rust puanlaması",
+      setting_preserve_comments: "Oluşturulan dosya üst yorumunu ekle",
+      btn_check_update: "Güncellemeleri Denetle",
+      btn_format: "Biçimlendir",
+      fmt_ok: "{tool} ile biçimlendirildi",
+      fmt_unavailable: "Biçimlendirici kullanılamadı ({msg})",
+      update_checking: "GitHub Releases kontrol ediliyor...",
+      update_latest: "En güncel sürümdesiniz (v{version}).",
+      update_avail: "Yeni sürüm mevcut: {latest} (mevcut v{current})",
+      update_err: "Güncelleme kontrol edilemedi: {err}",
+      update_open_btn: "Sürüm Sayfasını Aç",
+      bench_compile: "Derleme Süresi",
+      bench_runtime: "Çalışma Süresi",
+      bench_size: "Binary Boyutu",
+      quality_safety: "Güvenli",
+      quality_modernity: "Modern",
+      proj_cpp_group: "C++ → Rust Crate",
+      proj_rs_group: "Rust Crate → C++",
+      rust_crate_badge: "Rust Crate",
+      cpp_proj_badge: "C++ Projesi",
     },
   };
 
@@ -283,6 +331,13 @@
     singleCode: "",
     singleFrom: "cpp",
     singleTo: "rust",
+    projectFrom: "cpp",
+    projectTo: "rust",
+    cppStd: localStorage.getItem("oxide_cpp_std") || "c++20",
+    autoFormat: localStorage.getItem("oxide_auto_format") === "true",
+    strictSafe: localStorage.getItem("oxide_strict_safe") === "true",
+    preserveComments: localStorage.getItem("oxide_preserve_comments") !== "false",
+    lastQuality: null,
   };
 
   // DOM refs
@@ -290,12 +345,25 @@
   const navIndicator = document.getElementById("nav-indicator");
   const views = document.querySelectorAll(".view");
   const themeToggle = document.getElementById("theme-toggle");
+  const settingsToggle = document.getElementById("settings-toggle");
+  const settingsDrawer = document.getElementById("settings-drawer");
+  const closeSettingsBtn = document.getElementById("close-settings-btn");
+  const settingCppStd = document.getElementById("setting-cpp-std");
+  const settingAutoFormat = document.getElementById("setting-auto-format");
+  const settingStrictSafe = document.getElementById("setting-strict-safe");
+  const settingPreserveComments = document.getElementById("setting-preserve-comments");
+  const appVersionChip = document.getElementById("app-version-chip");
+  const checkUpdateBtn = document.getElementById("check-update-btn");
+  const updateStatus = document.getElementById("update-status");
   const liveToggle = document.getElementById("live-mode-toggle");
 
   const modeSingleBtn = document.getElementById("mode-single-btn");
   const modeProjectBtn = document.getElementById("mode-project-btn");
   const singleControls = document.getElementById("single-controls");
   const projectControls = document.getElementById("project-controls");
+  const projFromBadge = document.getElementById("proj-from-badge");
+  const projToBadge = document.getElementById("proj-to-badge");
+  const projectSwapBtn = document.getElementById("project-swap-btn");
   const projectExampleSelect = document.getElementById("project-example-select");
   const multiFileUpload = document.getElementById("multi-file-upload");
   const selectProjectFolderBtn = document.getElementById("select-project-folder-btn");
@@ -331,6 +399,7 @@
   const dstMeta = document.getElementById("dst-meta");
   const dstDot = document.getElementById("dst-dot");
   const dstPaneLabel = document.getElementById("dst-pane-label");
+  const formatBtn = document.getElementById("format-btn");
   const copyBtn = document.getElementById("copy-btn");
   const downloadBtn = document.getElementById("download-btn");
 
@@ -339,6 +408,7 @@
   const verifyProgress = document.getElementById("verify-progress");
   const verifyStatusPill = document.getElementById("verify-status-pill");
   const verifyTimes = document.getElementById("verify-times");
+  const benchmarkGrid = document.getElementById("benchmark-grid");
   const stdoutGrid = document.getElementById("stdout-grid");
   const origStdout = document.getElementById("orig-stdout");
   const targetStdout = document.getElementById("target-stdout");
@@ -350,6 +420,8 @@
   const statCodegen = document.getElementById("stat-codegen");
   const statTotal = document.getElementById("stat-total");
   const statItems = document.getElementById("stat-items");
+  const qualityBadge = document.getElementById("quality-badge");
+  const qualityPopover = document.getElementById("quality-popover");
   const transpileStatus = document.getElementById("transpile-status");
 
   const irOutput = document.getElementById("ir-output");
@@ -405,6 +477,11 @@
     if (cppGrp) cppGrp.label = t("cpp_examples_group");
     if (rsGrp) rsGrp.label = t("rs_examples_group");
 
+    const projCppGrp = projectExampleSelect.querySelector('optgroup[data-group="proj-cpp"]');
+    const projRsGrp = projectExampleSelect.querySelector('optgroup[data-group="proj-rust"]');
+    if (projCppGrp) projCppGrp.label = t("proj_cpp_group");
+    if (projRsGrp) projRsGrp.label = t("proj_rs_group");
+
     Array.from(projectExampleSelect.options).forEach((opt) => {
       if (opt.dataset.projName) {
         opt.textContent = `${opt.dataset.projName} (${t("multi_file_tag")})`;
@@ -412,6 +489,8 @@
     });
 
     syncLangUI();
+    syncProjectLangUI();
+    renderQualityBadge(state.lastQuality);
     renderTarget(state.lastResultCode);
     if (state.mode === "project") {
       renderProjectFileList();
@@ -563,7 +642,7 @@
     moveNavIndicator(active);
   });
 
-  // --- Theme ---
+  // --- Theme & Settings ---
   const savedTheme = localStorage.getItem("oxide_theme") || "dark";
   document.documentElement.setAttribute("data-theme", savedTheme);
   themeToggle.addEventListener("click", () => {
@@ -572,6 +651,251 @@
     document.documentElement.setAttribute("data-theme", next);
     localStorage.setItem("oxide_theme", next);
   });
+
+  function getTranspileOptions() {
+    return {
+      cpp_std: state.cppStd,
+      auto_format: state.autoFormat,
+      strict_safe: state.strictSafe,
+      preserve_comments: state.preserveComments,
+    };
+  }
+
+  settingCppStd.value = state.cppStd;
+  settingAutoFormat.checked = state.autoFormat;
+  settingStrictSafe.checked = state.strictSafe;
+  settingPreserveComments.checked = state.preserveComments;
+
+  settingsToggle.addEventListener("click", (e) => {
+    e.stopPropagation();
+    settingsDrawer.classList.toggle("hidden");
+  });
+  closeSettingsBtn.addEventListener("click", () => settingsDrawer.classList.add("hidden"));
+  document.addEventListener("click", (e) => {
+    if (!settingsDrawer.classList.contains("hidden") && !settingsDrawer.contains(e.target) && e.target !== settingsToggle) {
+      settingsDrawer.classList.add("hidden");
+    }
+    if (!qualityPopover.classList.contains("hidden") && !qualityPopover.contains(e.target) && e.target !== qualityBadge) {
+      qualityPopover.classList.add("hidden");
+    }
+  });
+
+  settingCppStd.addEventListener("change", () => {
+    state.cppStd = settingCppStd.value;
+    localStorage.setItem("oxide_cpp_std", state.cppStd);
+    runTranspile();
+  });
+  settingAutoFormat.addEventListener("change", () => {
+    state.autoFormat = settingAutoFormat.checked;
+    localStorage.setItem("oxide_auto_format", String(state.autoFormat));
+    runTranspile();
+  });
+  settingStrictSafe.addEventListener("change", () => {
+    state.strictSafe = settingStrictSafe.checked;
+    localStorage.setItem("oxide_strict_safe", String(state.strictSafe));
+    runTranspile();
+  });
+  settingPreserveComments.addEventListener("change", () => {
+    state.preserveComments = settingPreserveComments.checked;
+    localStorage.setItem("oxide_preserve_comments", String(state.preserveComments));
+    runTranspile();
+  });
+
+  function openExternalUrl(url) {
+    const nativeOpen = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.openUrl;
+    if (nativeOpen) {
+      nativeOpen.postMessage({ url });
+    } else {
+      window.open(url, "_blank", "noopener");
+    }
+  }
+
+  checkUpdateBtn.addEventListener("click", async () => {
+    updateStatus.classList.remove("hidden");
+    updateStatus.textContent = t("update_checking");
+    try {
+      const res = await fetch("/api/check-update");
+      const data = await res.json();
+      if (!data.ok) {
+        updateStatus.textContent = t("update_err", { err: data.error || "network" });
+        return;
+      }
+      if (data.update_available) {
+        updateStatus.innerHTML = "";
+        const msg = document.createElement("div");
+        msg.textContent = t("update_avail", { latest: data.latest, current: data.current });
+        const btn = document.createElement("button");
+        btn.className = "update-link-btn";
+        btn.textContent = t("update_open_btn");
+        btn.addEventListener("click", () => openExternalUrl(data.url));
+        updateStatus.appendChild(msg);
+        updateStatus.appendChild(btn);
+      } else {
+        updateStatus.textContent = t("update_latest", { version: data.current });
+      }
+    } catch (e) {
+      updateStatus.textContent = t("update_err", { err: String(e) });
+    }
+  });
+
+  // --- Quality Badge, Benchmarks & Error Jump ---
+  function renderQualityBadge(q) {
+    state.lastQuality = q || null;
+    if (!q) {
+      qualityBadge.classList.add("hidden");
+      qualityPopover.classList.add("hidden");
+      return;
+    }
+    qualityBadge.classList.remove("hidden", "warn", "low");
+    if (q.score < 65) qualityBadge.classList.add("low");
+    else if (q.score < 85) qualityBadge.classList.add("warn");
+
+    const label = q.kind === "safety" ? t("quality_safety") : t("quality_modernity");
+    qualityBadge.textContent = `${label} ${q.grade} · ${q.score}/100`;
+
+    qualityPopover.innerHTML = "";
+    const titleEl = document.createElement("div");
+    titleEl.className = "quality-popover-title";
+    titleEl.textContent = `${label} ${q.grade} (${q.score}/100)`;
+    const subEl = document.createElement("div");
+    subEl.className = "quality-popover-sub";
+    subEl.textContent = q.summary || "";
+    qualityPopover.appendChild(titleEl);
+    qualityPopover.appendChild(subEl);
+
+    if (q.warnings && q.warnings.length > 0) {
+      const list = document.createElement("div");
+      list.className = "quality-warn-list";
+      for (const w of q.warnings) {
+        const row = document.createElement("div");
+        renderErrorWithJumpLinks(row, w);
+        list.appendChild(row);
+      }
+      qualityPopover.appendChild(list);
+    }
+  }
+
+  qualityBadge.addEventListener("click", (e) => {
+    e.stopPropagation();
+    if (!qualityPopover.innerHTML) return;
+    qualityPopover.classList.toggle("hidden");
+  });
+
+  function formatBytes(bytes) {
+    if (!bytes) return "—";
+    if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+    return `${(bytes / 1024).toFixed(1)} KB`;
+  }
+
+  function formatRuntimeUs(us) {
+    if (!us) return "0 µs";
+    if (us >= 1000) return `${(us / 1000).toFixed(2)} ms`;
+    return `${us} µs`;
+  }
+
+  function renderBenchmarks(v) {
+    if (!v || !v.success) {
+      benchmarkGrid.classList.add("hidden");
+      benchmarkGrid.innerHTML = "";
+      return;
+    }
+    const cards = [
+      {
+        title: t("bench_compile"),
+        a: v.orig_compile_ms || 0,
+        b: v.target_compile_ms || 0,
+        aTxt: `${v.orig_compile_ms || 0} ms`,
+        bTxt: `${v.target_compile_ms || 0} ms`,
+      },
+      {
+        title: t("bench_runtime"),
+        a: v.orig_run_us || 0,
+        b: v.target_run_us || 0,
+        aTxt: formatRuntimeUs(v.orig_run_us || 0),
+        bTxt: formatRuntimeUs(v.target_run_us || 0),
+      },
+      {
+        title: t("bench_size"),
+        a: v.orig_bin_bytes || 0,
+        b: v.target_bin_bytes || 0,
+        aTxt: formatBytes(v.orig_bin_bytes || 0),
+        bTxt: formatBytes(v.target_bin_bytes || 0),
+      },
+    ];
+    benchmarkGrid.innerHTML = "";
+    for (const c of cards) {
+      const max = Math.max(c.a, c.b, 1);
+      const aPct = Math.max(8, Math.round((c.a / max) * 100));
+      const bPct = Math.max(8, Math.round((c.b / max) * 100));
+      const card = document.createElement("div");
+      card.className = "bench-card";
+      card.innerHTML = `
+        <div class="bench-title">${escapeHtml(c.title)}</div>
+        <div class="bench-vals"><span>Orig: ${escapeHtml(c.aTxt)}</span><span>Target: ${escapeHtml(c.bTxt)}</span></div>
+        <div class="bench-bar-track">
+          <div class="bench-bar orig" style="width:${aPct / 2}%"></div>
+          <div class="bench-bar target" style="width:${bPct / 2}%"></div>
+        </div>
+      `;
+      benchmarkGrid.appendChild(card);
+    }
+    benchmarkGrid.classList.remove("hidden");
+  }
+
+  function jumpToEditorLine(line, col = 1, filename = null) {
+    if (state.mode === "project" && filename) {
+      const cleanName = filename.split(/[\\/]/).pop();
+      const match = state.projectFiles.find(
+        (f) => f.path === filename || f.path.endsWith(`/${cleanName}`) || f.path === cleanName
+      );
+      if (match && match.path !== state.activeInputPath) {
+        selectInputFile(match.path);
+      }
+    }
+    const lines = srcEditor.value.split("\n");
+    const targetLine = Math.max(1, Math.min(line, lines.length));
+    let offset = 0;
+    for (let i = 0; i < targetLine - 1; i++) {
+      offset += lines[i].length + 1;
+    }
+    const lineLen = lines[targetLine - 1]?.length || 0;
+    const start = offset + Math.max(0, Math.min(col - 1, lineLen));
+    const end = offset + lineLen;
+    srcEditor.focus();
+    srcEditor.setSelectionRange(start, end);
+    const lineHeight = 20.5;
+    srcEditor.scrollTop = Math.max(0, (targetLine - 4) * lineHeight);
+    syncSourceScroll();
+  }
+
+  function renderErrorWithJumpLinks(container, text) {
+    container.innerHTML = "";
+    const str = String(text || "");
+    const locRe = /(?:([A-Za-z0-9_./\\-]+\.(?:cpp|cc|cxx|h|hpp|rs)):(\d+)(?::(\d+))?|\((\d+):(\d+)\)|\bline\s+(\d+)\b)/g;
+    let lastIdx = 0;
+    let m;
+    while ((m = locRe.exec(str)) !== null) {
+      if (m.index > lastIdx) {
+        container.appendChild(document.createTextNode(str.slice(lastIdx, m.index)));
+      }
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "err-loc-link";
+      btn.textContent = m[0];
+      const fname = m[1] || null;
+      const line = parseInt(m[2] || m[4] || m[6] || "1", 10);
+      const col = parseInt(m[3] || m[5] || "1", 10);
+      btn.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        jumpToEditorLine(line, col, fname);
+      });
+      container.appendChild(btn);
+      lastIdx = locRe.lastIndex;
+    }
+    if (lastIdx < str.length) {
+      container.appendChild(document.createTextNode(str.slice(lastIdx)));
+    }
+  }
 
   // --- API Calls ---
   async function apiPost(url, payload, signal) {
@@ -591,8 +915,9 @@
     const code = srcEditor.value;
     if (!code.trim()) {
       renderTarget("");
+      renderQualityBadge(null);
       transpileStatus.textContent = t("status_ready");
-      transpileStatus.classList.remove("err");
+      transpileStatus.classList.remove("err", "clickable");
       return;
     }
     if (state.abortCtrl) state.abortCtrl.abort();
@@ -601,20 +926,22 @@
     try {
       const data = await apiPost(
         "/api/transpile",
-        { code, from: state.from, to: state.to },
+        { code, from: state.from, to: state.to, ...getTranspileOptions() },
         state.abortCtrl.signal
       );
       if (data.ok) {
         renderTarget(data.code);
+        renderQualityBadge(data.quality);
         statParse.textContent = `${data.stats.parse_us} µs`;
         statPass.textContent = `${data.stats.pass_us} µs`;
         statCodegen.textContent = `${data.stats.codegen_us} µs`;
         statTotal.textContent = `${data.stats.total_us} µs`;
         statItems.textContent = `${data.stats.ir_items}`;
         transpileStatus.textContent = t("status_ok");
-        transpileStatus.classList.remove("err");
+        transpileStatus.classList.remove("err", "clickable");
       } else {
-        transpileStatus.textContent = data.error || t("status_err");
+        renderQualityBadge(null);
+        renderErrorWithJumpLinks(transpileStatus, data.error || t("status_err"));
         transpileStatus.classList.add("err");
       }
     } catch (e) {
@@ -639,29 +966,37 @@
     verifyStatusPill.className = "status-pill";
     verifyStatusPill.textContent = t("verify_compiling");
     verifyTimes.textContent = "";
+    benchmarkGrid.classList.add("hidden");
     stdoutGrid.classList.add("hidden");
     verifyErrorBox.classList.add("hidden");
     verifyBtn.disabled = true;
 
     try {
-      const data = await apiPost("/api/verify", { code, from: state.from, to: state.to });
+      const data = await apiPost("/api/verify", {
+        code,
+        from: state.from,
+        to: state.to,
+        ...getTranspileOptions(),
+      });
       verifyProgress.classList.remove("loading");
       verifyBtn.disabled = false;
 
       if (!data.ok) {
         verifyStatusPill.className = "status-pill fail";
         verifyStatusPill.textContent = t("verify_err_pill");
-        verifyErrorBox.textContent = data.error || t("verify_unknown_err");
+        renderErrorWithJumpLinks(verifyErrorBox, data.error || t("verify_unknown_err"));
         verifyErrorBox.classList.remove("hidden");
         return;
       }
 
       renderTarget(data.transpiled_code);
+      if (data.quality) renderQualityBadge(data.quality);
       const v = data.verify;
       verifyTimes.textContent = t("verify_times_single", {
         orig: v.orig_compile_ms,
         target: v.target_compile_ms,
       });
+      renderBenchmarks(v);
       if (v.success) {
         verifyStatusPill.className = "status-pill pass";
         verifyStatusPill.textContent = t("verify_pass_pill");
@@ -672,7 +1007,7 @@
       } else {
         verifyStatusPill.className = "status-pill fail";
         verifyStatusPill.textContent = t("verify_fail_pill");
-        verifyErrorBox.textContent = v.error || t("verify_mismatch");
+        renderErrorWithJumpLinks(verifyErrorBox, v.error || t("verify_mismatch"));
         verifyErrorBox.classList.remove("hidden");
       }
     } catch (e) {
@@ -695,7 +1030,7 @@
         const data = await apiPost("/api/dump-ir", {
           files: state.projectFiles,
           active_path: state.activeInputPath,
-          from: "cpp",
+          from: state.projectFrom,
         });
         irOutput.textContent = data.ok ? data.ir : `${t("ir_err")}: ${data.error}`;
       } catch (e) {
@@ -890,7 +1225,7 @@
   // Drag & Drop (supports single file, multi-file, and directories)
   function isSupportedCppPath(name) {
     const ext = name.split(".").pop().toLowerCase();
-    return ["h", "hpp", "hh", "hxx", "cpp", "cc", "cxx", "c"].includes(ext);
+    return ["h", "hpp", "hh", "hxx", "cpp", "cc", "cxx", "c", "rs"].includes(ext);
   }
 
   async function readEntryFiles(entry, prefix = "") {
@@ -997,6 +1332,28 @@
     }
     await navigator.clipboard.writeText(text);
   }
+
+  formatBtn.addEventListener("click", async () => {
+    if (!state.lastResultCode) return;
+    try {
+      const data = await apiPost("/api/format", {
+        code: state.lastResultCode,
+        lang: state.to,
+      });
+      if (data.ok && data.formatted) {
+        renderTarget(data.code);
+        if (state.mode === "project" && state.activeOutputPath) {
+          const outF = state.projectOutputFiles.find((f) => f.path === state.activeOutputPath);
+          if (outF) outF.content = data.code;
+        }
+        toast(t("fmt_ok", { tool: data.tool }));
+      } else {
+        toast(t("fmt_unavailable", { msg: data.message || "not installed" }), "err");
+      }
+    } catch (_) {
+      toast(t("fmt_unavailable", { msg: "connection" }), "err");
+    }
+  });
 
   copyBtn.addEventListener("click", async () => {
     if (!state.lastResultCode) return;
@@ -1111,6 +1468,7 @@
         input_dir: batchIn.value.trim(),
         output_dir: batchOut.value.trim(),
         to: batchTo.value,
+        cpp_std: state.cppStd,
         verify: batchVerify.checked,
       });
       runBatchBtn.disabled = false;
@@ -1153,7 +1511,7 @@
             try {
               const pdata = await apiPost("/api/load-project-dir", { path: dir });
               if (pdata.ok) {
-                loadProjectFiles(pdata.files || [], pdata.name || "cpp_project");
+                loadProjectFiles(pdata.files || [], pdata.name || "oxide_project", pdata.from);
                 navTabs[0].click();
               } else {
                 toast(pdata.error || t("proj_dir_err"), "err");
@@ -1181,6 +1539,30 @@
   });
 
   // --- Multi-File Project Mode ---
+  function syncProjectLangUI() {
+    const isCpp = state.projectFrom === "cpp";
+    projFromBadge.textContent = isCpp ? "C++" : "Rust";
+    projFromBadge.className = `lang-badge ${state.projectFrom}`;
+    projToBadge.textContent = isCpp ? t("rust_crate_badge") : t("cpp_proj_badge");
+    projToBadge.className = `lang-badge ${state.projectTo}`;
+  }
+
+  projectSwapBtn.addEventListener("click", async () => {
+    projectSwapBtn.classList.toggle("rotated");
+    const nextFrom = state.projectFrom === "cpp" ? "rust" : "cpp";
+    state.projectFrom = nextFrom;
+    state.projectTo = nextFrom === "cpp" ? "rust" : "cpp";
+    state.from = state.projectFrom;
+    state.to = state.projectTo;
+    syncProjectLangUI();
+    syncLangUI();
+    await projectExamplesPromise;
+    const match = state.projectExamples.find((p) => (p.from || "cpp") === nextFrom);
+    if (match) {
+      await loadProjectExampleByPath(match.path);
+    }
+  });
+
   async function setMode(mode) {
     if (state.mode === "single" && mode === "project") {
       state.singleCode = srcEditor.value;
@@ -1199,8 +1581,9 @@
     verifyDrawer.classList.add("hidden");
 
     if (isProj) {
-      state.from = "cpp";
-      state.to = "rust";
+      state.from = state.projectFrom;
+      state.to = state.projectTo;
+      syncProjectLangUI();
       syncLangUI();
       if (state.projectFiles.length === 0) {
         await projectExamplesPromise;
@@ -1229,19 +1612,28 @@
   modeSingleBtn.addEventListener("click", () => setMode("single"));
   modeProjectBtn.addEventListener("click", () => setMode("project"));
 
-  function loadProjectFiles(files, name = "cpp_project") {
+  function loadProjectFiles(files, name = "oxide_project", explicitFrom = null) {
     const filtered = files.filter((f) => isSupportedCppPath(f.path));
     if (filtered.length === 0) {
       toast(t("no_cpp_files"), "err");
       return;
     }
+    const hasCpp = filtered.some((f) => !/\.rs$/i.test(f.path));
+    const detectedFrom = explicitFrom || (hasCpp ? "cpp" : "rust");
+    state.projectFrom = detectedFrom;
+    state.projectTo = detectedFrom === "cpp" ? "rust" : "cpp";
     state.projectName = name;
-    state.projectFiles = filtered.sort((a, b) => a.path.localeCompare(b.path));
+    state.projectFiles =
+      detectedFrom === "rust"
+        ? filtered.filter((f) => /\.rs$/i.test(f.path)).sort((a, b) => a.path.localeCompare(b.path))
+        : filtered.filter((f) => !/\.rs$/i.test(f.path)).sort((a, b) => a.path.localeCompare(b.path));
     state.projectOutputFiles = [];
     state.activeOutputPath = null;
     state.projectAnalysis = null;
     verifyDrawer.classList.add("hidden");
-    const mainFile = state.projectFiles.find((f) => f.path.endsWith("main.cpp"));
+    const mainFile = state.projectFiles.find((f) =>
+      detectedFrom === "rust" ? f.path.endsWith("main.rs") : f.path.endsWith("main.cpp")
+    );
     state.activeInputPath = mainFile ? mainFile.path : state.projectFiles[0].path;
 
     if (state.mode !== "project") {
@@ -1254,8 +1646,9 @@
       outputTabs.classList.remove("hidden");
       downloadZipBtn.classList.remove("hidden");
     }
-    state.from = "cpp";
-    state.to = "rust";
+    state.from = state.projectFrom;
+    state.to = state.projectTo;
+    syncProjectLangUI();
     syncLangUI();
     renderProjectFileList();
     selectInputFile(state.activeInputPath);
@@ -1280,9 +1673,10 @@
     for (const f of state.projectFiles) {
       const row = document.createElement("div");
       row.className = `file-item${f.path === state.activeInputPath ? " active" : ""}`;
+      const isRust = /\.rs$/i.test(f.path);
       const isHeader = /\.(h|hpp|hh|hxx)$/i.test(f.path);
-      const badgeClass = isHeader ? "h" : "cpp";
-      const badgeLabel = isHeader ? "H" : "CPP";
+      const badgeClass = isRust ? "rs" : isHeader ? "h" : "cpp";
+      const badgeLabel = isRust ? "RS" : isHeader ? "H" : "CPP";
       row.innerHTML = `
         <span class="file-badge ${badgeClass}">${badgeLabel}</span>
         <span class="file-name" title="${escapeHtml(f.path)}">${escapeHtml(f.path)}</span>
@@ -1353,13 +1747,22 @@
       const data = await res.json();
       if (!data.ok) return;
       state.projectExamples = data.projects || [];
+      const cppGroup = document.createElement("optgroup");
+      cppGroup.dataset.group = "proj-cpp";
+      cppGroup.label = t("proj_cpp_group");
+      const rsGroup = document.createElement("optgroup");
+      rsGroup.dataset.group = "proj-rust";
+      rsGroup.label = t("proj_rs_group");
       for (const p of state.projectExamples) {
         const opt = document.createElement("option");
         opt.value = p.path;
         opt.dataset.projName = p.name;
         opt.textContent = `${p.name} (${t("multi_file_tag")})`;
-        projectExampleSelect.appendChild(opt);
+        if ((p.from || "cpp") === "rust") rsGroup.appendChild(opt);
+        else cppGroup.appendChild(opt);
       }
+      if (cppGroup.children.length > 0) projectExampleSelect.appendChild(cppGroup);
+      if (rsGroup.children.length > 0) projectExampleSelect.appendChild(rsGroup);
     } catch (_) {}
   }
 
@@ -1373,7 +1776,7 @@
         return;
       }
       projectExampleSelect.value = path;
-      loadProjectFiles(data.files || [], data.name || "cpp_project");
+      loadProjectFiles(data.files || [], data.name || "oxide_project", data.from);
     } catch (_) {
       toast(t("proj_load_err"), "err");
     }
@@ -1385,6 +1788,7 @@
       state.activeOutputPath = null;
       renderProjectOutputTabs();
       renderTarget("");
+      renderQualityBadge(null);
       transpileStatus.textContent = t("status_ready");
       return;
     }
@@ -1394,7 +1798,12 @@
     try {
       const data = await apiPost(
         "/api/transpile-project",
-        { project_name: state.projectName, files: state.projectFiles },
+        {
+          project_name: state.projectName,
+          from: state.projectFrom,
+          files: state.projectFiles,
+          ...getTranspileOptions(),
+        },
         state.abortCtrl.signal
       );
       if (data.ok) {
@@ -1404,7 +1813,9 @@
           !state.activeOutputPath ||
           !state.projectOutputFiles.some((f) => f.path === state.activeOutputPath)
         ) {
-          const mainOut = state.projectOutputFiles.find((f) => f.path === "src/main.rs");
+          const mainOut = state.projectOutputFiles.find(
+            (f) => f.path === "src/main.rs" || f.path === "src/main.cpp"
+          );
           state.activeOutputPath = mainOut
             ? mainOut.path
             : state.projectOutputFiles[0]?.path || null;
@@ -1412,6 +1823,7 @@
         renderProjectOutputTabs();
         renderProjectAnalysis();
         selectOutputFile(state.activeOutputPath);
+        renderQualityBadge(data.quality);
         statParse.textContent = "—";
         statPass.textContent = "—";
         statCodegen.textContent = "—";
@@ -1420,7 +1832,8 @@
         transpileStatus.textContent = t("status_proj_ok");
         transpileStatus.classList.remove("err");
       } else {
-        transpileStatus.textContent = data.error || t("status_proj_err");
+        renderQualityBadge(null);
+        renderErrorWithJumpLinks(transpileStatus, data.error || t("status_proj_err"));
         transpileStatus.classList.add("err");
       }
     } catch (e) {
@@ -1441,6 +1854,7 @@
     verifyStatusPill.className = "status-pill";
     verifyStatusPill.textContent = t("verify_proj_compiling");
     verifyTimes.textContent = "";
+    benchmarkGrid.classList.add("hidden");
     stdoutGrid.classList.add("hidden");
     verifyErrorBox.classList.add("hidden");
     verifyBtn.disabled = true;
@@ -1448,7 +1862,9 @@
     try {
       const data = await apiPost("/api/verify-project", {
         project_name: state.projectName,
+        from: state.projectFrom,
         files: state.projectFiles,
+        ...getTranspileOptions(),
       });
       verifyProgress.classList.remove("loading");
       verifyBtn.disabled = false;
@@ -1456,7 +1872,7 @@
       if (!data.ok) {
         verifyStatusPill.className = "status-pill fail";
         verifyStatusPill.textContent = t("verify_err_pill");
-        verifyErrorBox.textContent = data.error || t("verify_unknown_err");
+        renderErrorWithJumpLinks(verifyErrorBox, data.error || t("verify_unknown_err"));
         verifyErrorBox.classList.remove("hidden");
         return;
       }
@@ -1466,12 +1882,14 @@
       renderProjectOutputTabs();
       renderProjectAnalysis();
       if (state.activeOutputPath) selectOutputFile(state.activeOutputPath);
+      if (data.quality) renderQualityBadge(data.quality);
 
       const v = data.verify;
-      verifyTimes.textContent = t("verify_times_proj", {
+      verifyTimes.textContent = t("verify_times_single", {
         orig: v.orig_compile_ms,
         target: v.target_compile_ms,
       });
+      renderBenchmarks(v);
       if (v.success) {
         verifyStatusPill.className = "status-pill pass";
         verifyStatusPill.textContent = t("verify_pass_pill");
@@ -1482,7 +1900,7 @@
       } else {
         verifyStatusPill.className = "status-pill fail";
         verifyStatusPill.textContent = t("verify_fail_pill");
-        verifyErrorBox.textContent = v.error || t("verify_mismatch");
+        renderErrorWithJumpLinks(verifyErrorBox, v.error || t("verify_mismatch"));
         verifyErrorBox.classList.remove("hidden");
       }
     } catch (e) {
@@ -1523,7 +1941,7 @@
           toast(pdata.error || t("no_cpp_files"), "err");
           return;
         }
-        loadProjectFiles(pdata.files || [], pdata.name || "cpp_project");
+        loadProjectFiles(pdata.files || [], pdata.name || "oxide_project", pdata.from);
       } catch (_) {
         folderUpload.click();
       }
@@ -1614,4 +2032,10 @@
   applyUiLanguage(state.uiLang);
   loadExamples();
   const projectExamplesPromise = loadProjectExamples();
+  fetch("/api/health")
+    .then((r) => r.json())
+    .then((d) => {
+      if (d && d.version) appVersionChip.textContent = `v${d.version}`;
+    })
+    .catch(() => {});
 })();

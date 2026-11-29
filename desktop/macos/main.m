@@ -94,6 +94,7 @@ extern uint16_t oxide_bridge_start_embedded_server(const char *resource_dir);
     [config.userContentController addScriptMessageHandler:self name:@"saveFile"];
     [config.userContentController addScriptMessageHandler:self name:@"saveBinaryFile"];
     [config.userContentController addScriptMessageHandler:self name:@"pickFolder"];
+    [config.userContentController addScriptMessageHandler:self name:@"openUrl"];
 
     self.webView = [[WKWebView alloc] initWithFrame:[[self.window contentView] bounds] configuration:config];
     [self.webView setAutoresizingMask:(NSViewWidthSizable | NSViewHeightSizable)];
@@ -184,6 +185,14 @@ extern uint16_t oxide_bridge_start_embedded_server(const char *resource_dir);
             NSString *js = [NSString stringWithFormat:@"window.__oxideResolveFolderPick && window.__oxideResolveFolderPick(%@, %@);", reqId, argJson];
             [weakSelf.webView evaluateJavaScript:js completionHandler:nil];
         }];
+    } else if ([message.name isEqualToString:@"openUrl"]) {
+        NSString *urlStr = [dict[@"url"] isKindOfClass:[NSString class]] ? dict[@"url"] : @"";
+        if ([urlStr hasPrefix:@"https://"] || [urlStr hasPrefix:@"http://"]) {
+            NSURL *url = [NSURL URLWithString:urlStr];
+            if (url != nil) {
+                [[NSWorkspace sharedWorkspace] openURL:url];
+            }
+        }
     }
 }
 

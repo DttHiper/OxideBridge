@@ -78,34 +78,93 @@ impl Parser {
         TranspileError::new("rust-parser", msg, Some(self.peek().span))
     }
 
-    pub fn parse_program(&mut self) -> Result<Program, TranspileError> {
-        let mut items = Vec::new();
-        while !self.check(&TokenKind::Eof) {
-            if self.check(&TokenKind::KwUse) {
-                self.skip_until_semi();
-                continue;
-            }
-            let is_pub = self.eat(&TokenKind::KwPub);
-            if self.check(&TokenKind::KwUse) {
-                self.skip_until_semi();
-                continue;
-            }
-            match self.peek_kind() {
-                TokenKind::KwConst => items.push(Item::Const(self.parse_const()?)),
-                TokenKind::KwType => items.push(self.parse_type_alias()?),
-                TokenKind::KwStruct => items.push(Item::Struct(self.parse_struct()?)),
-                TokenKind::KwEnum => items.push(Item::Enum(self.parse_enum()?)),
-                TokenKind::KwImpl => items.push(Item::Impl(self.parse_impl()?)),
-                TokenKind::KwFn => items.push(Item::Function(self.parse_function(is_pub)?)),
-                _ => {
-                    return Err(self.err(format!(
-                        "Unexpected top-level token {:?}",
-                        self.peek_kind()
-                    )));
+    fn eat_visibility(&mut self) -> bool {
+        if !self.eat(&TokenKind::KwPub) {
+            return false;
+        }
+        if self.eat(&TokenKind::LParen) {
+            let mut depth = 1usize;
+            while depth > 0 && !self.check(&TokenKind::Eof) {
+                match self.peek_kind() {
+                    TokenKind::LParen => {
+                        depth += 1;
+                        self.advance();
+                    }
+                    TokenKind::RParen => {
+                        depth -= 1;
+                        self.advance();
+                    }
+                    _ => {
+                        self.advance();
+                    }
                 }
             }
         }
+        true
+    }
+
+    pub fn parse_program(&mut self) -> Result<Program, TranspileError> {
+        let mut items = Vec::new();
+        while !self.check(&TokenKind::Eof) {
+            self.parse_top_level_item(&mut items)?;
+        }
         Ok(Program { items })
+    }
+
+    fn parse_top_level_item(&mut self, items: &mut Vec<Item>) -> Result<(), TranspileError> {
+        if self.check(&TokenKind::KwUse) {
+            self.skip_until_semi();
+            return Ok(());
+        }
+        let is_pub = self.eat_visibility();
+        if self.check(&TokenKind::KwUse) {
+            self.skip_until_semi();
+            return Ok(());
+        }
+        match self.peek_kind() {
+            TokenKind::KwMod => {
+                self.advance();
+                let _mod_name = self.expect_ident("Expected module name after 'mod'")?;
+                if self.eat(&TokenKind::LBrace) {
+                    while !self.check(&TokenKind::RBrace) && !self.check(&TokenKind::Eof) {
+                        self.parse_top_level_item(items)?;
+                    }
+                    self.expect(&TokenKind::RBrace, "Expected '}' closing inline mod")?;
+                } else {
+                    self.expect(&TokenKind::Semi, "Expected ';' or '{' after mod name")?;
+                }
+            }
+            TokenKind::KwConst => items.push(Item::Const(self.parse_const()?)),
+            TokenKind::KwType => items.push(self.parse_type_alias()?),
+            TokenKind::KwStruct => items.push(Item::Struct(self.parse_struct()?)),
+            TokenKind::KwEnum => items.push(Item::Enum(self.parse_enum()?)),
+            TokenKind::KwImpl => items.push(Item::Impl(self.parse_impl()?)),
+            TokenKind::KwFn => items.push(Item::Function(self.parse_function(is_pub)?)),
+            TokenKind::Ident(s) if s == "static" => {
+                self.advance();
+                let _is_mut = self.eat(&TokenKind::KwMut);
+                let name = self.expect_ident("Expected static variable name")?;
+                self.expect(&TokenKind::Colon, "Expected ':' in static")?;
+                let ty = self.parse_type()?;
+                self.expect(&TokenKind::Eq, "Expected '=' in static")?;
+                let init = self.parse_expr(true)?;
+                self.expect(&TokenKind::Semi, "Expected ';' after static")?;
+                items.push(Item::GlobalVar {
+                    name,
+                    ty,
+                    init,
+                    is_extern: false,
+                    is_static: !is_pub,
+                });
+            }
+            _ => {
+                return Err(self.err(format!(
+                    "Unexpected top-level token {:?}",
+                    self.peek_kind()
+                )));
+            }
+        }
+        Ok(())
     }
 
     fn skip_until_semi(&mut self) {
@@ -218,7 +277,7 @@ impl Parser {
         self.expect(&TokenKind::LBrace, "Expected '{' in struct")?;
         let mut fields = Vec::new();
         while !self.check(&TokenKind::RBrace) && !self.check(&TokenKind::Eof) {
-            let is_pub = self.eat(&TokenKind::KwPub);
+            let is_pub = self.eat_visibility();
             let fname = self.expect_ident("Expected field name")?;
             self.expect(&TokenKind::Colon, "Expected ':' after field name")?;
             let ty = self.parse_type()?;
@@ -311,7 +370,7 @@ impl Parser {
         self.expect(&TokenKind::LBrace, "Expected '{' in impl")?;
         let mut methods = Vec::new();
         while !self.check(&TokenKind::RBrace) && !self.check(&TokenKind::Eof) {
-            let is_pub = self.eat(&TokenKind::KwPub);
+            let is_pub = self.eat_visibility();
             methods.push(self.parse_function(is_pub)?);
         }
         self.expect(&TokenKind::RBrace, "Expected '}' after impl")?;
@@ -494,8 +553,13 @@ impl Parser {
             return Ok(Type::Named("Self".to_string()));
         }
 
-        let name = self.expect_ident("Expected type name")?;
-        // Handle qualified path like std::collections::HashMap
+        let name = if self.check(&TokenKind::KwSelf) && matches!(self.peek_next_kind(), TokenKind::ColonColon) {
+            self.advance();
+            "self".to_string()
+        } else {
+            self.expect_ident("Expected type name")?
+        };
+        // Handle qualified path like std::collections::HashMap or self::models::Foo
         let mut full_name = name;
         while self.eat(&TokenKind::ColonColon) {
             full_name = self.expect_ident("Expected type segment after '::'")?;
@@ -1114,19 +1178,24 @@ impl Parser {
             }
             TokenKind::Ident(first) => {
                 self.advance();
-                if self.eat(&TokenKind::ColonColon) {
-                    let variant = self.expect_ident("Expected enum variant name")?;
+                if self.check(&TokenKind::ColonColon) {
+                    let mut segments = vec![first];
+                    while self.eat(&TokenKind::ColonColon) {
+                        segments.push(self.expect_ident("Expected enum variant name")?);
+                    }
+                    let variant = segments.pop().unwrap();
+                    let enum_name = segments.pop();
                     if self.check(&TokenKind::LBrace) {
                         let fields = self.parse_struct_pattern_fields()?;
                         return Ok(Pattern::StructVariant {
-                            enum_name: Some(first),
+                            enum_name,
                             variant,
                             fields,
                         });
                     }
                     let bindings = self.parse_pattern_bindings()?;
                     Ok(Pattern::EnumVariant {
-                        enum_name: Some(first),
+                        enum_name,
                         variant,
                         bindings,
                     })

@@ -1,9 +1,11 @@
+use crate::backend::cpp_gen::{generate_cpp_common_header, generate_cpp_module_pair};
 use crate::backend::rust_gen::{generate_rust_module, RustModuleOptions};
-use crate::backend::sanitize_rust_ident;
+use crate::backend::{sanitize_cpp_ident, sanitize_rust_ident};
 use crate::diagnostics::{Language, TranspileError};
 use crate::frontend::cpp::lexer::{tokenize, TokenKind};
 use crate::frontend::cpp::parse_cpp_with_context;
 use crate::frontend::cpp::preproc::{collect_macros, preprocess, scan_directives, MacroDef};
+use crate::frontend::rust::parse_rust;
 use crate::ir::*;
 use crate::passes::symbols::SymbolTable;
 use crate::passes::{cpp_lowering, mutability, normalize};
@@ -914,7 +916,824 @@ pub fn transpile_cpp_project(
     })
 }
 
-/// Ensures `Language` is referenced cleanly for future Rust-project extensions.
+/// Returns `true` when `lang` supports multi-file project transpilation.
 pub fn is_supported_project_lang(lang: Language) -> bool {
-    matches!(lang, Language::Cpp)
+    matches!(lang, Language::Cpp | Language::Rust)
+}
+
+pub fn is_rust_ext(path: &str) -> bool {
+    path.to_ascii_lowercase().ends_with(".rs")
+}
+
+/// Detects whether a collection of project files is C++ or Rust.
+pub fn detect_project_language(input_files: &[ProjectFile]) -> Option<Language> {
+    if input_files
+        .iter()
+        .any(|f| is_header_ext(&f.path) || is_source_ext(&f.path))
+    {
+        Some(Language::Cpp)
+    } else if input_files.iter().any(|f| is_rust_ext(&f.path)) {
+        Some(Language::Rust)
+    } else {
+        None
+    }
+}
+
+/// Recursively collects `.rs` files (and `Cargo.toml`) under `dir` relative to `root`.
+pub fn collect_rust_project_dir_files(root: &Path, dir: &Path, out: &mut Vec<ProjectFile>) {
+    let Ok(rd) = fs::read_dir(dir) else {
+        return;
+    };
+    let mut entries: Vec<_> = rd.filter_map(|e| e.ok().map(|x| x.path())).collect();
+    entries.sort();
+    for p in entries {
+        if p.is_dir() {
+            let dname = p.file_name().and_then(|s| s.to_str()).unwrap_or("");
+            if matches!(dname, "target" | ".git" | "node_modules") {
+                continue;
+            }
+            collect_rust_project_dir_files(root, &p, out);
+        } else if p.is_file() {
+            let fname = p.file_name().and_then(|s| s.to_str()).unwrap_or("");
+            if is_rust_ext(fname) {
+                if let (Ok(rel), Ok(content)) = (p.strip_prefix(root), fs::read_to_string(&p)) {
+                    out.push(ProjectFile {
+                        path: rel.to_string_lossy().replace('\\', "/"),
+                        content,
+                    });
+                }
+            }
+        }
+    }
+}
+
+/// Returns `true` when `dir` represents a multi-file Rust crate/project.
+pub fn is_multifile_rust_dir(dir: &Path) -> bool {
+    let mut files = Vec::new();
+    collect_rust_project_dir_files(dir, dir, &mut files);
+    if files.len() < 2 {
+        return false;
+    }
+    if dir.join("Cargo.toml").is_file() || dir.join("src").join("main.rs").is_file() {
+        return true;
+    }
+    files.iter().any(|f| {
+        f.content.lines().any(|line| {
+            let t = line.trim();
+            (t.starts_with("mod ") || t.starts_with("pub mod ")) && t.ends_with(';')
+        })
+    })
+}
+
+/// Filters `.rs` project files, normalizes relative paths, and strips shared top/src directory prefixes.
+pub fn normalize_rust_project_files(input_files: &[ProjectFile]) -> Vec<ProjectFile> {
+    let raw_rs: Vec<(String, String)> = input_files
+        .iter()
+        .map(|f| (normalize_rel_path(&f.path), f.content.clone()))
+        .filter(|(p, _)| is_rust_ext(p))
+        .collect();
+    let stripped = strip_common_top_dir(&raw_rs);
+    if stripped.len() > 1 && stripped.iter().all(|f| f.path.starts_with("src/")) {
+        stripped
+            .into_iter()
+            .map(|f| ProjectFile {
+                path: f.path.strip_prefix("src/").unwrap_or(&f.path).to_string(),
+                content: f.content,
+            })
+            .collect()
+    } else {
+        stripped
+    }
+}
+
+fn rust_file_to_module_name(path: &str) -> String {
+    let norm = normalize_rel_path(path);
+    let trimmed = norm.strip_prefix("src/").unwrap_or(&norm);
+    if trimmed == "main.rs" || trimmed == "lib.rs" {
+        return "main".to_string();
+    }
+    if let Some(dir) = trimmed.strip_suffix("/mod.rs") {
+        return sanitize_cpp_ident(&dir.replace('/', "_"));
+    }
+    let stem = trimmed.strip_suffix(".rs").unwrap_or(trimmed);
+    sanitize_cpp_ident(&stem.replace('/', "_"))
+}
+
+fn scan_rust_mod_and_use_deps(
+    src: &str,
+    known_mods: &HashSet<String>,
+) -> (Vec<String>, Vec<String>) {
+    let mut deps: Vec<String> = Vec::new();
+    let mut usings: Vec<String> = Vec::new();
+
+    for raw_line in src.lines() {
+        let line = raw_line.split("//").next().unwrap_or("").trim();
+        if line.is_empty() {
+            continue;
+        }
+        let rest = line.strip_prefix("pub ").unwrap_or(line).trim();
+        if let Some(m) = rest.strip_prefix("mod ") {
+            if let Some(name) = m.strip_suffix(';') {
+                let name = name.trim();
+                if known_mods.contains(name) && !deps.iter().any(|d| d == name) {
+                    deps.push(name.to_string());
+                }
+            }
+        } else if let Some(u) = rest.strip_prefix("use ") {
+            let u = u.trim_end_matches(';').trim();
+            let u = u
+                .strip_prefix("crate::")
+                .or_else(|| u.strip_prefix("self::"))
+                .unwrap_or(u);
+            if let Some((first, tail)) = u.split_once("::") {
+                let first = first.trim();
+                if known_mods.contains(first) {
+                    if !deps.iter().any(|d| d == first) {
+                        deps.push(first.to_string());
+                    }
+                    let mod_id = sanitize_cpp_ident(first);
+                    if let Some(inner) = tail.strip_prefix('{').and_then(|s| s.strip_suffix('}')) {
+                        for part in inner.split(',') {
+                            let item = part.trim();
+                            if !item.is_empty() && item != "*" && item != "self" {
+                                usings.push(format!("using {}::{};", mod_id, sanitize_cpp_ident(item)));
+                            }
+                        }
+                    } else if !tail.contains('*') && !tail.contains("::") {
+                        usings.push(format!("using {}::{};", mod_id, sanitize_cpp_ident(tail.trim())));
+                    }
+                }
+            }
+        }
+    }
+    (deps, usings)
+}
+
+fn rewrite_rust_module_type(ty: &mut Type, known_mods: &HashSet<String>, known_types: &HashSet<String>) {
+    match ty {
+        Type::Named(n) => {
+            let cleaned = n
+                .strip_prefix("crate::")
+                .or_else(|| n.strip_prefix("self::"))
+                .or_else(|| n.strip_prefix("super::"))
+                .unwrap_or(n);
+            if let Some((m, rest)) = cleaned.split_once("::") {
+                if known_mods.contains(m) && known_types.contains(rest) {
+                    *n = rest.to_string();
+                    return;
+                }
+            }
+            if cleaned != n.as_str() {
+                *n = cleaned.to_string();
+            }
+        }
+        Type::GenericNamed(name, args) => {
+            let cleaned = name
+                .strip_prefix("crate::")
+                .or_else(|| name.strip_prefix("self::"))
+                .or_else(|| name.strip_prefix("super::"))
+                .unwrap_or(name);
+            if let Some((m, rest)) = cleaned.split_once("::") {
+                if known_mods.contains(m) && known_types.contains(rest) {
+                    *name = rest.to_string();
+                }
+            }
+            for a in args {
+                rewrite_rust_module_type(a, known_mods, known_types);
+            }
+        }
+        Type::Vec(t)
+        | Type::Option(t)
+        | Type::BTreeSet(t)
+        | Type::HashSet(t)
+        | Type::Deque(t)
+        | Type::Stack(t)
+        | Type::PriorityQueue(t)
+        | Type::Queue(t)
+        | Type::SharedPtr(t)
+        | Type::UniquePtr(t)
+        | Type::RValRef(t)
+        | Type::MaybeUninit(t)
+        | Type::Ref { inner: t, .. }
+        | Type::RawPtr { inner: t, .. } => rewrite_rust_module_type(t, known_mods, known_types),
+        Type::Array(t, _) => rewrite_rust_module_type(t, known_mods, known_types),
+        Type::HashMap(k, v) | Type::BTreeMap(k, v) | Type::Result(k, v) => {
+            rewrite_rust_module_type(k, known_mods, known_types);
+            rewrite_rust_module_type(v, known_mods, known_types);
+        }
+        Type::Tuple(ts) | Type::Variant(ts) => {
+            for t in ts {
+                rewrite_rust_module_type(t, known_mods, known_types);
+            }
+        }
+        Type::FnPtr { params, ret } | Type::FnType { params, ret } => {
+            for p in params {
+                rewrite_rust_module_type(p, known_mods, known_types);
+            }
+            rewrite_rust_module_type(ret, known_mods, known_types);
+        }
+        _ => {}
+    }
+}
+
+fn strip_mod_prefix(s: &str, known_mods: &HashSet<String>, known_types: &HashSet<String>) -> String {
+    let cleaned = s
+        .strip_prefix("crate::")
+        .or_else(|| s.strip_prefix("self::"))
+        .or_else(|| s.strip_prefix("super::"))
+        .unwrap_or(s);
+    if let Some((m, rest)) = cleaned.split_once("::") {
+        if known_mods.contains(m) {
+            let head = rest.split("::").next().unwrap_or(rest);
+            if known_types.contains(head) {
+                return rest.to_string();
+            }
+        }
+    }
+    cleaned.to_string()
+}
+
+fn rewrite_rust_module_expr(expr: &mut Expr, known_mods: &HashSet<String>, known_types: &HashSet<String>) {
+    match expr {
+        Expr::StaticCall { ty, args, .. } => {
+            *ty = strip_mod_prefix(ty, known_mods, known_types);
+            for a in args {
+                rewrite_rust_module_expr(a, known_mods, known_types);
+            }
+        }
+        Expr::EnumVariant { enum_name, args, .. } => {
+            *enum_name = strip_mod_prefix(enum_name, known_mods, known_types);
+            for a in args {
+                rewrite_rust_module_expr(a, known_mods, known_types);
+            }
+        }
+        Expr::StructLit { name, fields } => {
+            *name = strip_mod_prefix(name, known_mods, known_types);
+            for (_, v) in fields {
+                rewrite_rust_module_expr(v, known_mods, known_types);
+            }
+        }
+        Expr::StructVariantLit {
+            enum_name, fields, ..
+        } => {
+            *enum_name = strip_mod_prefix(enum_name, known_mods, known_types);
+            for (_, v) in fields {
+                rewrite_rust_module_expr(v, known_mods, known_types);
+            }
+        }
+        Expr::Binary { left, right, .. } => {
+            rewrite_rust_module_expr(left, known_mods, known_types);
+            rewrite_rust_module_expr(right, known_mods, known_types);
+        }
+        Expr::Unary { operand, .. } => rewrite_rust_module_expr(operand, known_mods, known_types),
+        Expr::Cast { expr: e, ty } => {
+            rewrite_rust_module_expr(e, known_mods, known_types);
+            rewrite_rust_module_type(ty, known_mods, known_types);
+        }
+        Expr::Call { func, args } => {
+            rewrite_rust_module_expr(func, known_mods, known_types);
+            for a in args {
+                rewrite_rust_module_expr(a, known_mods, known_types);
+            }
+        }
+        Expr::MethodCall { receiver, args, .. } => {
+            rewrite_rust_module_expr(receiver, known_mods, known_types);
+            for a in args {
+                rewrite_rust_module_expr(a, known_mods, known_types);
+            }
+        }
+        Expr::FieldAccess { object, .. } | Expr::AddrOf(object) | Expr::Move(object) => {
+            rewrite_rust_module_expr(object, known_mods, known_types);
+        }
+        Expr::Index { object, index } => {
+            rewrite_rust_module_expr(object, known_mods, known_types);
+            rewrite_rust_module_expr(index, known_mods, known_types);
+        }
+        Expr::VecLit { elements, repeat } => {
+            for e in elements {
+                rewrite_rust_module_expr(e, known_mods, known_types);
+            }
+            if let Some((v, c)) = repeat {
+                rewrite_rust_module_expr(v, known_mods, known_types);
+                rewrite_rust_module_expr(c, known_mods, known_types);
+            }
+        }
+        Expr::TupleLit(elems) | Expr::Format { args: elems, .. } => {
+            for e in elems {
+                rewrite_rust_module_expr(e, known_mods, known_types);
+            }
+        }
+        Expr::SomeExpr(val)
+        | Expr::BoxNew(val)
+        | Expr::Try(val)
+        | Expr::OkExpr(val)
+        | Expr::ErrExpr(val) => {
+            rewrite_rust_module_expr(val, known_mods, known_types);
+        }
+        Expr::Ternary {
+            cond,
+            then_expr,
+            else_expr,
+        } => {
+            rewrite_rust_module_expr(cond, known_mods, known_types);
+            rewrite_rust_module_expr(then_expr, known_mods, known_types);
+            rewrite_rust_module_expr(else_expr, known_mods, known_types);
+        }
+        Expr::Lambda {
+            params,
+            return_type,
+            body,
+            ..
+        } => {
+            for p in params {
+                rewrite_rust_module_type(&mut p.ty, known_mods, known_types);
+            }
+            rewrite_rust_module_type(return_type, known_mods, known_types);
+            for s in body {
+                rewrite_rust_module_stmt(s, known_mods, known_types);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn rewrite_rust_module_stmt(stmt: &mut Stmt, known_mods: &HashSet<String>, known_types: &HashSet<String>) {
+    match stmt {
+        Stmt::VarDecl { ty, init, .. } => {
+            rewrite_rust_module_type(ty, known_mods, known_types);
+            if let Some(e) = init {
+                rewrite_rust_module_expr(e, known_mods, known_types);
+            }
+        }
+        Stmt::Assign { target, value, .. } => {
+            rewrite_rust_module_expr(target, known_mods, known_types);
+            rewrite_rust_module_expr(value, known_mods, known_types);
+        }
+        Stmt::ExprStmt(e) | Stmt::TailExpr(e) => {
+            rewrite_rust_module_expr(e, known_mods, known_types);
+        }
+        Stmt::Return(Some(e)) => rewrite_rust_module_expr(e, known_mods, known_types),
+        Stmt::If {
+            cond,
+            then_branch,
+            else_branch,
+        } => {
+            rewrite_rust_module_expr(cond, known_mods, known_types);
+            for s in then_branch {
+                rewrite_rust_module_stmt(s, known_mods, known_types);
+            }
+            if let Some(eb) = else_branch {
+                for s in eb {
+                    rewrite_rust_module_stmt(s, known_mods, known_types);
+                }
+            }
+        }
+        Stmt::IfLetSome {
+            expr,
+            then_branch,
+            else_branch,
+            ..
+        }
+        | Stmt::IfLet {
+            expr,
+            then_branch,
+            else_branch,
+            ..
+        } => {
+            rewrite_rust_module_expr(expr, known_mods, known_types);
+            for s in then_branch {
+                rewrite_rust_module_stmt(s, known_mods, known_types);
+            }
+            if let Some(eb) = else_branch {
+                for s in eb {
+                    rewrite_rust_module_stmt(s, known_mods, known_types);
+                }
+            }
+        }
+        Stmt::While { cond, body } => {
+            rewrite_rust_module_expr(cond, known_mods, known_types);
+            for s in body {
+                rewrite_rust_module_stmt(s, known_mods, known_types);
+            }
+        }
+        Stmt::WhileLetSome { expr, body, .. } => {
+            rewrite_rust_module_expr(expr, known_mods, known_types);
+            for s in body {
+                rewrite_rust_module_stmt(s, known_mods, known_types);
+            }
+        }
+        Stmt::ForRange {
+            start, end, body, ..
+        } => {
+            rewrite_rust_module_expr(start, known_mods, known_types);
+            rewrite_rust_module_expr(end, known_mods, known_types);
+            for s in body {
+                rewrite_rust_module_stmt(s, known_mods, known_types);
+            }
+        }
+        Stmt::ForEach { iterable, body, .. } => {
+            rewrite_rust_module_expr(iterable, known_mods, known_types);
+            for s in body {
+                rewrite_rust_module_stmt(s, known_mods, known_types);
+            }
+        }
+        Stmt::Loop { body } | Stmt::Block(body) => {
+            for s in body {
+                rewrite_rust_module_stmt(s, known_mods, known_types);
+            }
+        }
+        Stmt::Match { expr, arms } => {
+            rewrite_rust_module_expr(expr, known_mods, known_types);
+            for arm in arms {
+                if let Some(g) = &mut arm.guard {
+                    rewrite_rust_module_expr(g, known_mods, known_types);
+                }
+                for s in &mut arm.body {
+                    rewrite_rust_module_stmt(s, known_mods, known_types);
+                }
+            }
+        }
+        Stmt::Print { args, .. } => {
+            for a in args {
+                rewrite_rust_module_expr(a, known_mods, known_types);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn rewrite_rust_module_program(prog: &mut Program, known_mods: &HashSet<String>, known_types: &HashSet<String>) {
+    for item in &mut prog.items {
+        match item {
+            Item::Struct(s) => {
+                for f in &mut s.fields {
+                    rewrite_rust_module_type(&mut f.ty, known_mods, known_types);
+                    if let Some(e) = &mut f.default_init {
+                        rewrite_rust_module_expr(e, known_mods, known_types);
+                    }
+                }
+            }
+            Item::Enum(e) => {
+                for v in &mut e.variants {
+                    match &mut v.fields {
+                        EnumVariantKind::Tuple(ts) => {
+                            for t in ts {
+                                rewrite_rust_module_type(t, known_mods, known_types);
+                            }
+                        }
+                        EnumVariantKind::Struct(fs) => {
+                            for f in fs {
+                                rewrite_rust_module_type(&mut f.ty, known_mods, known_types);
+                            }
+                        }
+                        EnumVariantKind::Unit => {}
+                    }
+                }
+            }
+            Item::Impl(imp) => {
+                imp.target = strip_mod_prefix(&imp.target, known_mods, known_types);
+                for m in &mut imp.methods {
+                    for p in &mut m.params {
+                        rewrite_rust_module_type(&mut p.ty, known_mods, known_types);
+                    }
+                    rewrite_rust_module_type(&mut m.return_type, known_mods, known_types);
+                    for s in &mut m.body {
+                        rewrite_rust_module_stmt(s, known_mods, known_types);
+                    }
+                }
+            }
+            Item::Function(f) => {
+                for p in &mut f.params {
+                    rewrite_rust_module_type(&mut p.ty, known_mods, known_types);
+                }
+                rewrite_rust_module_type(&mut f.return_type, known_mods, known_types);
+                for s in &mut f.body {
+                    rewrite_rust_module_stmt(s, known_mods, known_types);
+                }
+            }
+            Item::Const(c) => {
+                rewrite_rust_module_type(&mut c.ty, known_mods, known_types);
+                rewrite_rust_module_expr(&mut c.value, known_mods, known_types);
+            }
+            Item::TypeAlias { ty, .. } => rewrite_rust_module_type(ty, known_mods, known_types),
+            Item::GlobalVar { ty, init, .. } => {
+                rewrite_rust_module_type(ty, known_mods, known_types);
+                rewrite_rust_module_expr(init, known_mods, known_types);
+            }
+        }
+    }
+}
+
+/// Transpiles a multi-file Rust project into a modular CMake C++17/20/23 project.
+pub fn transpile_rust_project(
+    project_name: &str,
+    input_files: &[ProjectFile],
+    cpp_std: &str,
+    emit_header_comment: bool,
+) -> Result<ProjectTranspileResult, TranspileError> {
+    let t0 = Instant::now();
+    let files = normalize_rust_project_files(input_files);
+    if files.is_empty() {
+        return Err(TranspileError::new(
+            "project",
+            "No Rust (.rs) files found in project",
+            None,
+        ));
+    }
+
+    let mut analysis = ProjectAnalysis::default();
+    let mut mod_map: BTreeMap<String, Program> = BTreeMap::new();
+    let mut file_to_mod: HashMap<String, String> = HashMap::new();
+    let mut mod_to_file: HashMap<String, String> = HashMap::new();
+    let mut raw_sources: HashMap<String, &str> = HashMap::new();
+
+    for f in &files {
+        let mname = rust_file_to_module_name(&f.path);
+        file_to_mod.insert(f.path.clone(), mname.clone());
+        mod_to_file.entry(mname.clone()).or_insert_with(|| f.path.clone());
+        raw_sources.insert(mname.clone(), f.content.as_str());
+        let prog = parse_rust(&f.content)?;
+        let entry = mod_map.entry(mname).or_insert_with(|| Program { items: Vec::new() });
+        entry.items.extend(prog.items);
+    }
+
+    let known_mods: HashSet<String> = mod_map.keys().cloned().collect();
+    let mut known_types: HashSet<String> = HashSet::new();
+    for prog in mod_map.values() {
+        for it in &prog.items {
+            match it {
+                Item::Struct(s) => {
+                    known_types.insert(s.name.clone());
+                }
+                Item::Enum(e) => {
+                    known_types.insert(e.name.clone());
+                }
+                _ => {}
+            }
+        }
+    }
+
+    let mut adj: HashMap<String, Vec<String>> = HashMap::new();
+    let mut mod_deps: HashMap<String, Vec<String>> = HashMap::new();
+    let mut mod_usings: HashMap<String, Vec<String>> = HashMap::new();
+    let mut node_list = Vec::new();
+    for (mname, src) in &raw_sources {
+        let fpath = mod_to_file.get(mname).cloned().unwrap_or_else(|| mname.clone());
+        node_list.push(fpath.clone());
+        let (deps, usings) = scan_rust_mod_and_use_deps(src, &known_mods);
+        let mut dep_paths = Vec::new();
+        for d in &deps {
+            if let Some(dp) = mod_to_file.get(d) {
+                analysis.includes.push(DependencyEdge {
+                    from: fpath.clone(),
+                    to: dp.clone(),
+                });
+                dep_paths.push(dp.clone());
+            }
+        }
+        adj.insert(fpath, dep_paths);
+        mod_deps.insert(mname.clone(), deps);
+        let filtered_usings: Vec<String> = usings
+            .into_iter()
+            .filter(|u| {
+                let item = u
+                    .rsplit("::")
+                    .next()
+                    .unwrap_or("")
+                    .trim_end_matches(';');
+                !known_types.contains(item)
+            })
+            .collect();
+        mod_usings.insert(mname.clone(), filtered_usings);
+    }
+    analysis.circular_deps = detect_cycles(&node_list, &adj);
+
+    // Rewrite module prefixes and merge cross-module impl blocks onto struct/enum owner module
+    let mut type_owner: HashMap<String, String> = HashMap::new();
+    for (mname, prog) in &mut mod_map {
+        rewrite_rust_module_program(prog, &known_mods, &known_types);
+        for it in &prog.items {
+            if let Item::Struct(s) = it {
+                type_owner.insert(s.name.clone(), mname.clone());
+            } else if let Item::Enum(e) = it {
+                type_owner.insert(e.name.clone(), mname.clone());
+            }
+        }
+    }
+
+    let mut moved_impls: Vec<(String, Item)> = Vec::new();
+    for (mname, prog) in &mut mod_map {
+        let mut kept = Vec::new();
+        for it in prog.items.drain(..) {
+            if let Item::Impl(ref imp) = it {
+                if let Some(owner) = type_owner.get(&imp.target) {
+                    if owner != mname {
+                        moved_impls.push((owner.clone(), it));
+                        continue;
+                    }
+                }
+            }
+            kept.push(it);
+        }
+        prog.items = kept;
+    }
+    for (owner, it) in moved_impls {
+        if let Some(prog) = mod_map.get_mut(&owner) {
+            prog.items.push(it);
+        }
+    }
+
+    // Build project-wide SymbolTable
+    let mut combined = Program { items: Vec::new() };
+    let mut pub_fn_counts: HashMap<String, usize> = HashMap::new();
+    for (mname, prog) in &mod_map {
+        for it in &prog.items {
+            combined.items.push(it.clone());
+            if mname != "main" {
+                match it {
+                    Item::Function(f) if f.is_pub && f.name != "main" => {
+                        *pub_fn_counts.entry(f.name.clone()).or_insert(0) += 1;
+                    }
+                    Item::Const(c) => {
+                        *pub_fn_counts.entry(c.name.clone()).or_insert(0) += 1;
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+    let unique_pub_fns: HashSet<String> = pub_fn_counts
+        .into_iter()
+        .filter(|(_, c)| *c == 1)
+        .map(|(n, _)| n)
+        .collect();
+
+    let project_syms = SymbolTable::from_program(&combined);
+    let mut ordered_mods: Vec<String> = mod_map.keys().cloned().collect();
+    ordered_mods.sort();
+    analysis.modules = ordered_mods.clone();
+
+    let non_main_mods: Vec<String> = ordered_mods
+        .iter()
+        .filter(|m| m.as_str() != "main")
+        .cloned()
+        .collect();
+    let all_non_main_headers: Vec<String> = non_main_mods
+        .iter()
+        .map(|m| format!("oxide_mods/{}.h", sanitize_cpp_ident(m)))
+        .collect();
+
+    for prog in mod_map.values_mut() {
+        normalize::normalize_program(prog, &project_syms);
+    }
+
+    let prog_refs: Vec<&Program> = mod_map.values().collect();
+    let common_hdr = generate_cpp_common_header(&prog_refs, &project_syms, cpp_std, emit_header_comment);
+
+    let std_num = match cpp_std.to_ascii_lowercase().as_str() {
+        "c++17" | "17" => "17",
+        "c++23" | "23" => "23",
+        _ => "20",
+    };
+    let cmake_name: String = project_name
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() || c == '_' || c == '-' { c } else { '_' })
+        .collect();
+    let cmake_name = if cmake_name.is_empty() { "oxide_project" } else { &cmake_name };
+
+    let mut out_files = Vec::new();
+    let mut cpp_sources_list = Vec::new();
+
+    for (mname, prog) in &mod_map {
+        let is_main = mname == "main";
+        let mod_ident = sanitize_cpp_ident(mname);
+        let header_includes: Vec<String> = mod_deps
+            .get(mname)
+            .map(|ds| {
+                ds.iter()
+                    .filter(|d| d.as_str() != mname.as_str() && d.as_str() != "main")
+                    .map(|d| format!("oxide_mods/{}.h", sanitize_cpp_ident(d)))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let cpp_includes: Vec<String> = all_non_main_headers
+            .iter()
+            .filter(|h| *h != &format!("oxide_mods/{}.h", mod_ident))
+            .cloned()
+            .collect();
+        let usings = mod_usings.get(mname).cloned().unwrap_or_default();
+
+        let (hdr_opt, cpp_code) = generate_cpp_module_pair(
+            mname,
+            prog,
+            &project_syms,
+            &header_includes,
+            &cpp_includes,
+            &unique_pub_fns,
+            &usings,
+            is_main,
+            cpp_std,
+            emit_header_comment,
+        );
+        if let Some(hdr_code) = hdr_opt {
+            out_files.push(ProjectFile {
+                path: format!("include/oxide_mods/{}.h", mod_ident),
+                content: hdr_code,
+            });
+        }
+        let cpp_rel = if is_main {
+            "src/main.cpp".to_string()
+        } else {
+            format!("src/{}.cpp", mod_ident)
+        };
+        cpp_sources_list.push(cpp_rel.clone());
+        out_files.push(ProjectFile {
+            path: cpp_rel,
+            content: cpp_code,
+        });
+    }
+
+    out_files.push(ProjectFile {
+        path: "include/oxide_common.h".to_string(),
+        content: common_hdr,
+    });
+    out_files.push(ProjectFile {
+        path: "CMakeLists.txt".to_string(),
+        content: format!(
+            "cmake_minimum_required(VERSION 3.16)\nproject({} LANGUAGES CXX)\nset(CMAKE_CXX_STANDARD {})\nset(CMAKE_CXX_STANDARD_REQUIRED ON)\n\nadd_executable({}\n    {}\n)\ntarget_include_directories({} PRIVATE include)\n",
+            cmake_name,
+            std_num,
+            cmake_name,
+            cpp_sources_list.join("\n    "),
+            cmake_name,
+        ),
+    });
+
+    out_files.sort_by(|a, b| {
+        let rank = |p: &str| match p {
+            "CMakeLists.txt" => 0,
+            "src/main.cpp" => 1,
+            "include/oxide_common.h" => 2,
+            _ if p.starts_with("include/") => 3,
+            _ => 4,
+        };
+        rank(&a.path)
+            .cmp(&rank(&b.path))
+            .then_with(|| a.path.cmp(&b.path))
+    });
+
+    Ok(ProjectTranspileResult {
+        files: out_files,
+        analysis,
+        total_us: t0.elapsed().as_micros(),
+    })
+}
+
+/// Dumps IR for a Rust project file (or all files) cleanly.
+pub fn dump_rust_project_file_ir(
+    input_files: &[ProjectFile],
+    active_path: Option<&str>,
+) -> Result<String, TranspileError> {
+    let files = normalize_rust_project_files(input_files);
+    if files.is_empty() {
+        return Err(TranspileError::new(
+            "project",
+            "No Rust (.rs) files found in project",
+            None,
+        ));
+    }
+
+    let active_norm = active_path.map(normalize_rel_path);
+    let matched: Vec<&ProjectFile> = if let Some(ref target) = active_norm {
+        let stripped = target.strip_prefix("src/").unwrap_or(target);
+        let exact: Vec<&ProjectFile> = files
+            .iter()
+            .filter(|f| {
+                f.path == *target
+                    || f.path == stripped
+                    || f.path.ends_with(&format!("/{}", stripped))
+            })
+            .collect();
+        if exact.is_empty() {
+            files.iter().collect()
+        } else {
+            exact
+        }
+    } else {
+        files.iter().collect()
+    };
+
+    let multiple = matched.len() > 1;
+    let mut sections = Vec::with_capacity(matched.len());
+    for f in matched {
+        let mut prog = parse_rust(&f.content)?;
+        crate::passes::run_passes(&mut prog, Language::Cpp);
+        let ir = crate::ir::visitor::format_ir(&prog);
+        if multiple {
+            sections.push(format!("// === {} ===\n{}", f.path, ir));
+        } else {
+            sections.push(ir);
+        }
+    }
+    Ok(sections.join("\n"))
 }
