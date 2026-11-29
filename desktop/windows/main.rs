@@ -100,6 +100,7 @@ fn launch_windows_desktop(url: &str) {
 
 #[cfg(target_os = "windows")]
 fn show_message_box(title: &str, text: &str, flags: u32) {
+    #[link(name = "user32")]
     extern "system" {
         fn MessageBoxW(
             hwnd: *mut core::ffi::c_void,
