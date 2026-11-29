@@ -269,11 +269,17 @@
           <div class="batch-form">
             <label class="field">
               <span data-i18n="batch_in_label">Input Directory</span>
-              <input type="text" id="batch-in" value="examples/rust_to_cpp" />
+              <div class="path-picker-wrap">
+                <input type="text" id="batch-in" class="path-picker-input" value="examples/rust_to_cpp" data-i18n-title="batch_pick_hint" readonly />
+                <span class="path-picker-icon" aria-hidden="true">📂</span>
+              </div>
             </label>
             <label class="field">
               <span data-i18n="batch_out_label">Output Directory</span>
-              <input type="text" id="batch-out" value="generated/cpp" />
+              <div class="path-picker-wrap">
+                <input type="text" id="batch-out" class="path-picker-input" value="generated/cpp" data-i18n-title="batch_pick_hint" readonly />
+                <span class="path-picker-icon" aria-hidden="true">📂</span>
+              </div>
             </label>
             <label class="field small">
               <span data-i18n="batch_to_label">Target Language</span>

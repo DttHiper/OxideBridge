@@ -913,3 +913,52 @@ fn test_all_rust_advanced_stdlib() {
 fn test_all_rust_stress_tests() {
     verify_rust_suite("examples/rust_stress_tests", 5, "Rust stress tests");
 }
+
+#[test]
+fn test_batch_absolute_paths_and_traversal_guard() {
+    let base = std::env::temp_dir().join(format!("oxidebridge_abs_batch_{}", std::process::id()));
+    let in_dir = base.join("in");
+    let out_dir = base.join("out");
+    let _ = fs::remove_dir_all(&base);
+    fs::create_dir_all(&in_dir).unwrap();
+    fs::write(
+        in_dir.join("sample.rs"),
+        "fn add(a: i32, b: i32) -> i32 { a + b }\nfn main() { println!(\"{}\", add(2, 3)); }\n",
+    )
+    .unwrap();
+
+    let payload = JsonValue::Object(vec![
+        (
+            "input_dir".into(),
+            JsonValue::Str(in_dir.to_string_lossy().into_owned()),
+        ),
+        (
+            "output_dir".into(),
+            JsonValue::Str(out_dir.to_string_lossy().into_owned()),
+        ),
+        ("to".into(), JsonValue::Str("cpp".into())),
+        ("verify".into(), JsonValue::Bool(false)),
+    ])
+    .to_json_string();
+
+    let (headers, body) = http_post("/api/batch", &payload);
+    assert!(headers.contains("200 OK"), "headers: {}", headers);
+    let res = parse_json(&body).unwrap();
+    assert_eq!(res.get_bool("ok"), Some(true));
+    assert_eq!(res.get("total"), Some(&JsonValue::Number(1.0)));
+    assert_eq!(res.get("passed"), Some(&JsonValue::Number(1.0)));
+    assert!(out_dir.join("sample.cpp").is_file());
+
+    let bad_payload = JsonValue::Object(vec![
+        ("input_dir".into(), JsonValue::Str("../outside".into())),
+        (
+            "output_dir".into(),
+            JsonValue::Str(out_dir.to_string_lossy().into_owned()),
+        ),
+    ])
+    .to_json_string();
+    let (bad_headers, _) = http_post("/api/batch", &bad_payload);
+    assert!(bad_headers.contains("403"), "expected 403, got {}", bad_headers);
+
+    let _ = fs::remove_dir_all(&base);
+}

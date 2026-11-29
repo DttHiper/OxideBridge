@@ -240,6 +240,7 @@ pub fn handle_request_bytes(raw: &[u8]) -> Vec<u8> {
         ("POST", "/api/export-zip") => handle_export_zip(body),
         ("POST", "/api/dump-ir") => handle_dump_ir(body),
         ("POST", "/api/batch") => handle_batch(body),
+        ("POST", "/api/pick-folder") => handle_pick_folder(body),
         _ => json_response(404, err_json("Not found")),
     }
 }
@@ -448,14 +449,12 @@ fn handle_batch(body: &[u8]) -> Vec<u8> {
     let to_override = json.get_str("to").and_then(Language::from_str_name);
     let do_verify = json.get_bool("verify").unwrap_or(false);
 
-    let Some(in_rel) = sanitize_relative_path(in_dir_str) else {
+    let Some(in_dir) = resolve_batch_path(in_dir_str, false) else {
         return json_response(403, err_json("Invalid or unsafe input_dir"));
     };
-    let Some(out_rel) = sanitize_relative_path(out_dir_str) else {
+    let Some(out_dir) = resolve_batch_path(out_dir_str, true) else {
         return json_response(403, err_json("Invalid or unsafe output_dir"));
     };
-    let in_dir = resolve_read_path(&in_rel);
-    let out_dir = resolve_write_dir(&out_rel);
     if let Err(e) = fs::create_dir_all(&out_dir) {
         return json_response(500, err_json(format!("Cannot create output_dir: {}", e)));
     }
@@ -618,6 +617,200 @@ fn sanitize_relative_path(raw: &str) -> Option<PathBuf> {
     } else {
         Some(clean)
     }
+}
+
+fn resolve_batch_path(raw: &str, is_write: bool) -> Option<PathBuf> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let p = Path::new(trimmed);
+    if p.is_absolute() {
+        let mut clean = PathBuf::new();
+        for comp in p.components() {
+            match comp {
+                Component::ParentDir => return None,
+                Component::CurDir => {}
+                c => clean.push(c.as_os_str()),
+            }
+        }
+        if clean.as_os_str().is_empty() {
+            None
+        } else {
+            Some(clean)
+        }
+    } else {
+        let rel = sanitize_relative_path(trimmed)?;
+        Some(if is_write {
+            resolve_write_dir(&rel)
+        } else {
+            resolve_read_path(&rel)
+        })
+    }
+}
+
+fn handle_pick_folder(body: &[u8]) -> Vec<u8> {
+    let (title, initial_dir) = if body.iter().all(|b| b.is_ascii_whitespace()) {
+        ("Select Folder".to_string(), None)
+    } else {
+        match parse_body_json(body) {
+            Ok(json) => {
+                let title = json
+                    .get_str("title")
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or_else(|| "Select Folder".to_string());
+                let init = json
+                    .get_str("initial_dir")
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty())
+                    .and_then(|s| resolve_batch_path(&s, false))
+                    .filter(|p| p.is_dir());
+                (title, init)
+            }
+            Err(resp) => return resp,
+        }
+    };
+
+    match pick_folder_native(&title, initial_dir.as_deref()) {
+        Ok(Some(path)) => json_response(
+            200,
+            JsonValue::Object(vec![
+                ("ok".into(), JsonValue::Bool(true)),
+                ("cancelled".into(), JsonValue::Bool(false)),
+                ("path".into(), JsonValue::Str(path)),
+            ]),
+        ),
+        Ok(None) => json_response(
+            200,
+            JsonValue::Object(vec![
+                ("ok".into(), JsonValue::Bool(true)),
+                ("cancelled".into(), JsonValue::Bool(true)),
+            ]),
+        ),
+        Err(msg) => json_response(500, err_json(msg)),
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn pick_folder_native(title: &str, initial_dir: Option<&Path>) -> Result<Option<String>, String> {
+    let script = r#"
+on run argv
+    set p to item 1 of argv
+    if (count of argv) > 1 then
+        try
+            return POSIX path of (choose folder with prompt p default location (POSIX file (item 2 of argv)))
+        end try
+    end if
+    return POSIX path of (choose folder with prompt p)
+end run
+"#;
+    let mut cmd = Command::new("osascript");
+    cmd.arg("-e").arg(script).arg(title);
+    if let Some(dir) = initial_dir {
+        cmd.arg(dir.to_string_lossy().as_ref());
+    }
+    let output = cmd
+        .output()
+        .map_err(|e| format!("Failed to open macOS folder picker: {}", e))?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        if stderr.contains("-128") || stderr.to_lowercase().contains("cancel") {
+            return Ok(None);
+        }
+        return Err(format!("Folder picker failed: {}", stderr.trim()));
+    }
+    let raw = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    if raw.is_empty() {
+        return Ok(None);
+    }
+    let normalized = if raw.len() > 1 && raw.ends_with('/') {
+        raw.trim_end_matches('/').to_string()
+    } else {
+        raw
+    };
+    Ok(Some(normalized))
+}
+
+#[cfg(target_os = "windows")]
+fn pick_folder_native(title: &str, initial_dir: Option<&Path>) -> Result<Option<String>, String> {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+    let ps_script = concat!(
+        "Add-Type -AssemblyName System.Windows.Forms;",
+        "$d = New-Object System.Windows.Forms.FolderBrowserDialog;",
+        "$d.Description = $env:OXIDEBRIDGE_PICKER_PROMPT;",
+        "$d.UseDescriptionForTitle = $true;",
+        "$d.ShowNewFolderButton = $true;",
+        "if ($env:OXIDEBRIDGE_PICKER_INIT -and (Test-Path $env:OXIDEBRIDGE_PICKER_INIT)) {",
+        "  $d.SelectedPath = $env:OXIDEBRIDGE_PICKER_INIT;",
+        "}",
+        "$owner = New-Object System.Windows.Forms.Form -Property @{ TopMost = $true };",
+        "if ($d.ShowDialog($owner) -eq [System.Windows.Forms.DialogResult]::OK) {",
+        "  [Console]::OutputEncoding = [System.Text.Encoding]::UTF8;",
+        "  Write-Output $d.SelectedPath;",
+        "}",
+        "$owner.Dispose();"
+    );
+
+    let mut cmd = Command::new("powershell");
+    cmd.creation_flags(CREATE_NO_WINDOW)
+        .args(["-NoProfile", "-STA", "-Command", ps_script])
+        .env("OXIDEBRIDGE_PICKER_PROMPT", title);
+    if let Some(dir) = initial_dir {
+        cmd.env("OXIDEBRIDGE_PICKER_INIT", dir.as_os_str());
+    } else {
+        cmd.env_remove("OXIDEBRIDGE_PICKER_INIT");
+    }
+
+    let output = cmd
+        .output()
+        .map_err(|e| format!("Failed to open Windows folder picker: {}", e))?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        return Err(format!("Folder picker failed: {}", stderr.trim()));
+    }
+    let raw = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    if raw.is_empty() {
+        Ok(None)
+    } else {
+        Ok(Some(raw))
+    }
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+fn pick_folder_native(title: &str, initial_dir: Option<&Path>) -> Result<Option<String>, String> {
+    let mut zcmd = Command::new("zenity");
+    zcmd.args(["--file-selection", "--directory", &format!("--title={}", title)]);
+    if let Some(dir) = initial_dir {
+        zcmd.arg(format!("--filename={}/", dir.display()));
+    }
+    if let Ok(output) = zcmd.output() {
+        if output.status.success() {
+            let raw = String::from_utf8_lossy(&output.stdout).trim().to_string();
+            return Ok(if raw.is_empty() { None } else { Some(raw) });
+        }
+        return Ok(None);
+    }
+
+    let mut kcmd = Command::new("kdialog");
+    kcmd.arg("--getexistingdirectory");
+    if let Some(dir) = initial_dir {
+        kcmd.arg(dir.as_os_str());
+    } else {
+        kcmd.arg(".");
+    }
+    kcmd.args(["--title", title]);
+    if let Ok(output) = kcmd.output() {
+        if output.status.success() {
+            let raw = String::from_utf8_lossy(&output.stdout).trim().to_string();
+            return Ok(if raw.is_empty() { None } else { Some(raw) });
+        }
+        return Ok(None);
+    }
+
+    Err("No native folder picker (zenity or kdialog) found".to_string())
 }
 
 fn query_param(query: &str, key: &str) -> Option<String> {

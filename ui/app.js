@@ -59,6 +59,10 @@
       batch_presets: "Quick Presets:",
       batch_in_label: "Input Directory",
       batch_out_label: "Output Directory",
+      batch_pick_in_title: "Select Input Directory",
+      batch_pick_out_title: "Select Output Directory",
+      batch_pick_hint: "Click to choose folder",
+      batch_pick_err: "Failed to open folder picker",
       batch_to_label: "Target Language",
       btn_run_batch: "Run Batch",
       btn_running: "Running...",
@@ -181,6 +185,10 @@
       batch_presets: "Hızlı Şablonlar:",
       batch_in_label: "Girdi Klasörü",
       batch_out_label: "Çıktı Klasörü",
+      batch_pick_in_title: "Girdi Klasörünü Seçin",
+      batch_pick_out_title: "Çıktı Klasörünü Seçin",
+      batch_pick_hint: "Klasör seçmek için tıklayın",
+      batch_pick_err: "Klasör seçici açılamadı",
       batch_to_label: "Hedef Dil",
       btn_run_batch: "Toplu Çalıştır",
       btn_running: "Çalıştırılıyor...",
@@ -960,6 +968,43 @@
   });
 
   // --- Batch View ---
+  let folderPickerBusy = false;
+  function bindFolderPicker(inputEl, titleKey) {
+    const openPicker = async () => {
+      if (folderPickerBusy) return;
+      folderPickerBusy = true;
+      try {
+        const data = await apiPost("/api/pick-folder", {
+          title: t(titleKey),
+          initial_dir: inputEl.value.trim(),
+        });
+        if (!data.ok) {
+          toast(data.error || t("batch_pick_err"), "err");
+          return;
+        }
+        if (!data.cancelled && data.path) {
+          inputEl.value = data.path;
+        }
+      } catch (e) {
+        toast(t("batch_pick_err"), "err");
+      } finally {
+        folderPickerBusy = false;
+      }
+    };
+    inputEl.addEventListener("click", openPicker);
+    inputEl.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        openPicker();
+      }
+    });
+  }
+
+  bindFolderPicker(batchIn, "batch_pick_in_title");
+  bindFolderPicker(batchOut, "batch_pick_out_title");
+  batchIn.title = t("batch_pick_hint");
+  batchOut.title = t("batch_pick_hint");
+
   document.querySelectorAll(".preset-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
       batchIn.value = btn.dataset.in;
@@ -1009,9 +1054,13 @@
           <td><code>${compileStr}</code></td>
         `;
         tr.addEventListener("click", () => {
-          const fullPath = `${batchIn.value.replace(/\/$/, "")}/${r.input_file}`;
-          loadExampleByPath(fullPath);
-          navTabs[0].click();
+          const dir = batchIn.value.trim().replace(/[\\/]+$/, "");
+          const isAbs = dir.startsWith("/") || /^[A-Za-z]:/.test(dir);
+          if (!isAbs) {
+            const fullPath = `${dir}/${r.input_file}`;
+            loadExampleByPath(fullPath);
+            navTabs[0].click();
+          }
         });
         batchTbody.appendChild(tr);
       }
