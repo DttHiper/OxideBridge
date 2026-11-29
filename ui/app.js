@@ -63,6 +63,9 @@
       batch_pick_out_title: "Select Output Directory",
       batch_pick_hint: "Click to choose folder",
       batch_pick_err: "Failed to open folder picker",
+      batch_to_auto: "Auto",
+      batch_proj_mode: "Multi-File Project",
+      proj_dir_err: "Failed to load project folder",
       batch_to_label: "Target Language",
       btn_run_batch: "Run Batch",
       btn_running: "Running...",
@@ -189,6 +192,9 @@
       batch_pick_out_title: "Çıktı Klasörünü Seçin",
       batch_pick_hint: "Klasör seçmek için tıklayın",
       batch_pick_err: "Klasör seçici açılamadı",
+      batch_to_auto: "Otomatik",
+      batch_proj_mode: "Çoklu Dosya Projesi",
+      proj_dir_err: "Proje klasörü yüklenemedi",
       batch_to_label: "Hedef Dil",
       btn_run_batch: "Toplu Çalıştır",
       btn_running: "Çalıştırılıyor...",
@@ -274,6 +280,9 @@
     abortCtrl: null,
     debounceTimer: null,
     lastResultCode: "",
+    singleCode: "",
+    singleFrom: "cpp",
+    singleTo: "rust",
   };
 
   // DOM refs
@@ -289,6 +298,7 @@
   const projectControls = document.getElementById("project-controls");
   const projectExampleSelect = document.getElementById("project-example-select");
   const multiFileUpload = document.getElementById("multi-file-upload");
+  const selectProjectFolderBtn = document.getElementById("select-project-folder-btn");
   const folderUpload = document.getElementById("folder-upload");
   const addProjectFileBtn = document.getElementById("add-project-file-btn");
   const fileSidebar = document.getElementById("file-sidebar");
@@ -676,6 +686,23 @@
   }
 
   async function runDumpIr() {
+    if (state.mode === "project") {
+      if (state.projectFiles.length === 0) {
+        irOutput.textContent = t("ir_empty");
+        return;
+      }
+      try {
+        const data = await apiPost("/api/dump-ir", {
+          files: state.projectFiles,
+          active_path: state.activeInputPath,
+          from: "cpp",
+        });
+        irOutput.textContent = data.ok ? data.ir : `${t("ir_err")}: ${data.error}`;
+      } catch (e) {
+        irOutput.textContent = `${t("ir_conn_err")}: ${e}`;
+      }
+      return;
+    }
     const code = srcEditor.value;
     if (!code.trim()) {
       irOutput.textContent = t("ir_empty");
@@ -729,8 +756,21 @@
         toast(data.error || t("ex_load_fail"), "err");
         return;
       }
+      if (state.mode === "project") {
+        state.mode = "single";
+        modeSingleBtn.classList.add("active");
+        modeProjectBtn.classList.remove("active");
+        singleControls.classList.remove("hidden");
+        projectControls.classList.add("hidden");
+        fileSidebar.classList.add("hidden");
+        outputTabs.classList.add("hidden");
+        downloadZipBtn.classList.add("hidden");
+      }
       state.from = data.from;
       state.to = data.to;
+      state.singleFrom = data.from;
+      state.singleTo = data.to;
+      state.singleCode = data.code;
       srcEditor.value = data.code;
       exampleSelect.value = path;
       syncLangUI();
@@ -752,6 +792,8 @@
     if (state.mode === "project" && state.activeInputPath) {
       const active = state.projectFiles.find((f) => f.path === state.activeInputPath);
       if (active) active.content = srcEditor.value;
+    } else if (state.mode === "single") {
+      state.singleCode = srcEditor.value;
     }
     renderSource();
     syncSourceScroll();
@@ -791,6 +833,11 @@
     if (state.lastResultCode.trim()) {
       srcEditor.value = state.lastResultCode;
     }
+    if (state.mode === "single") {
+      state.singleFrom = state.from;
+      state.singleTo = state.to;
+      state.singleCode = srcEditor.value;
+    }
     syncLangUI();
     runTranspile();
   });
@@ -814,6 +861,16 @@
   async function loadLocalFile(file) {
     const text = await file.text();
     const ext = file.name.split(".").pop().toLowerCase();
+    if (state.mode === "project") {
+      state.mode = "single";
+      modeSingleBtn.classList.add("active");
+      modeProjectBtn.classList.remove("active");
+      singleControls.classList.remove("hidden");
+      projectControls.classList.add("hidden");
+      fileSidebar.classList.add("hidden");
+      outputTabs.classList.add("hidden");
+      downloadZipBtn.classList.add("hidden");
+    }
     if (ext === "rs") {
       state.from = "rust";
       state.to = "cpp";
@@ -821,6 +878,9 @@
       state.from = "cpp";
       state.to = "rust";
     }
+    state.singleFrom = state.from;
+    state.singleTo = state.to;
+    state.singleCode = text;
     srcEditor.value = text;
     syncLangUI();
     runTranspile();
@@ -947,7 +1007,10 @@
   downloadBtn.addEventListener("click", () => {
     if (!state.lastResultCode) return;
     const ext = state.to === "cpp" ? "cpp" : "rs";
-    const filename = `oxide_output.${ext}`;
+    let filename = `oxide_output.${ext}`;
+    if (state.mode === "project" && state.activeOutputPath) {
+      filename = state.activeOutputPath.split("/").pop() || filename;
+    }
     const nativeSave = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.saveFile;
     if (nativeSave) {
       nativeSave.postMessage({ filename, content: state.lastResultCode });
@@ -967,6 +1030,36 @@
     toast(t("copied_ir"));
   });
 
+  // --- Native / Server Folder Picker ---
+  let nextPickReqId = 1;
+  const pendingFolderPicks = new Map();
+  window.__oxideResolveFolderPick = (id, path) => {
+    const resolve = pendingFolderPicks.get(id);
+    if (resolve) {
+      pendingFolderPicks.delete(id);
+      resolve(path || null);
+    }
+  };
+
+  async function pickFolderNativeOrApi(title, initialDir = "") {
+    const nativePick =
+      window.webkit &&
+      window.webkit.messageHandlers &&
+      window.webkit.messageHandlers.pickFolder;
+    if (nativePick) {
+      const path = await new Promise((resolve) => {
+        const id = nextPickReqId++;
+        pendingFolderPicks.set(id, resolve);
+        nativePick.postMessage({ id, title, initialDir });
+      });
+      return path ? { ok: true, cancelled: false, path } : { ok: true, cancelled: true };
+    }
+    return await apiPost("/api/pick-folder", {
+      title,
+      initial_dir: initialDir,
+    });
+  }
+
   // --- Batch View ---
   let folderPickerBusy = false;
   function bindFolderPicker(inputEl, titleKey) {
@@ -974,10 +1067,7 @@
       if (folderPickerBusy) return;
       folderPickerBusy = true;
       try {
-        const data = await apiPost("/api/pick-folder", {
-          title: t(titleKey),
-          initial_dir: inputEl.value.trim(),
-        });
+        const data = await pickFolderNativeOrApi(t(titleKey), inputEl.value.trim());
         if (!data.ok) {
           toast(data.error || t("batch_pick_err"), "err");
           return;
@@ -1046,15 +1136,33 @@
         const compileStr = r.verified
           ? `${r.orig_compile_ms}ms / ${r.target_compile_ms}ms`
           : "—";
+        const errHtml =
+          !r.ok && r.error
+            ? `<div class="batch-err-detail">${escapeHtml(String(r.error).slice(0, 220))}</div>`
+            : "";
         tr.innerHTML = `
           <td><code>${escapeHtml(r.input_file)}</code></td>
           <td><code>${escapeHtml(r.output_file)}</code></td>
-          <td><span class="status-pill ${pillClass}">${pillText}</span></td>
+          <td><span class="status-pill ${pillClass}">${pillText}</span>${errHtml}</td>
           <td><code>${r.transpile_us} µs</code></td>
           <td><code>${compileStr}</code></td>
         `;
-        tr.addEventListener("click", () => {
+        tr.addEventListener("click", async () => {
           const dir = batchIn.value.trim().replace(/[\\/]+$/, "");
+          if (data.project_mode) {
+            try {
+              const pdata = await apiPost("/api/load-project-dir", { path: dir });
+              if (pdata.ok) {
+                loadProjectFiles(pdata.files || [], pdata.name || "cpp_project");
+                navTabs[0].click();
+              } else {
+                toast(pdata.error || t("proj_dir_err"), "err");
+              }
+            } catch (_) {
+              toast(t("proj_dir_err"), "err");
+            }
+            return;
+          }
           const isAbs = dir.startsWith("/") || /^[A-Za-z]:/.test(dir);
           if (!isAbs) {
             const fullPath = `${dir}/${r.input_file}`;
@@ -1073,7 +1181,12 @@
   });
 
   // --- Multi-File Project Mode ---
-  function setMode(mode) {
+  async function setMode(mode) {
+    if (state.mode === "single" && mode === "project") {
+      state.singleCode = srcEditor.value;
+      state.singleFrom = state.from;
+      state.singleTo = state.to;
+    }
     state.mode = mode;
     const isProj = mode === "project";
     modeSingleBtn.classList.toggle("active", !isProj);
@@ -1089,8 +1202,11 @@
       state.from = "cpp";
       state.to = "rust";
       syncLangUI();
+      if (state.projectFiles.length === 0) {
+        await projectExamplesPromise;
+      }
       if (state.projectFiles.length === 0 && state.projectExamples.length > 0) {
-        loadProjectExampleByPath(state.projectExamples[0].path);
+        await loadProjectExampleByPath(state.projectExamples[0].path);
       } else {
         renderProjectFileList();
         renderProjectOutputTabs();
@@ -1102,6 +1218,9 @@
         renderTarget(activeOut ? activeOut.content : "");
       }
     } else {
+      state.from = state.singleFrom || "cpp";
+      state.to = state.singleTo || "rust";
+      srcEditor.value = state.singleCode || "";
       syncLangUI();
       runTranspile();
     }
@@ -1118,6 +1237,10 @@
     }
     state.projectName = name;
     state.projectFiles = filtered.sort((a, b) => a.path.localeCompare(b.path));
+    state.projectOutputFiles = [];
+    state.activeOutputPath = null;
+    state.projectAnalysis = null;
+    verifyDrawer.classList.add("hidden");
     const mainFile = state.projectFiles.find((f) => f.path.endsWith("main.cpp"));
     state.activeInputPath = mainFile ? mainFile.path : state.projectFiles[0].path;
 
@@ -1386,9 +1509,36 @@
     multiFileUpload.value = "";
   });
 
+  if (selectProjectFolderBtn) {
+    selectProjectFolderBtn.addEventListener("click", async () => {
+      try {
+        const picked = await pickFolderNativeOrApi(t("select_folder"), "");
+        if (!picked.ok) {
+          folderUpload.click();
+          return;
+        }
+        if (picked.cancelled || !picked.path) return;
+        const pdata = await apiPost("/api/load-project-dir", { path: picked.path });
+        if (!pdata.ok) {
+          toast(pdata.error || t("no_cpp_files"), "err");
+          return;
+        }
+        loadProjectFiles(pdata.files || [], pdata.name || "cpp_project");
+      } catch (_) {
+        folderUpload.click();
+      }
+    });
+  }
+
   folderUpload.addEventListener("change", async (e) => {
-    const files = Array.from(e.target.files || []);
-    if (files.length === 0) return;
+    const files = Array.from(e.target.files || []).filter((f) =>
+      isSupportedCppPath(f.webkitRelativePath || f.name)
+    );
+    if (files.length === 0) {
+      toast(t("no_cpp_files"), "err");
+      folderUpload.value = "";
+      return;
+    }
     const firstRel = files[0].webkitRelativePath || "";
     const folderName = firstRel.includes("/") ? firstRel.split("/")[0] : "cpp_project";
     const loaded = await Promise.all(
@@ -1463,5 +1613,5 @@
   // Init
   applyUiLanguage(state.uiLang);
   loadExamples();
-  loadProjectExamples();
+  const projectExamplesPromise = loadProjectExamples();
 })();

@@ -1,6 +1,9 @@
 use crate::diagnostics::Language;
 use crate::json::{parse_json, JsonValue};
-use crate::project::{transpile_cpp_project, ProjectAnalysis, ProjectFile};
+use crate::project::{
+    collect_project_dir_files, dump_project_file_ir, is_multifile_cpp_dir, transpile_cpp_project,
+    ProjectAnalysis, ProjectFile,
+};
 use crate::{dump_ir, transpile, verifier, zip};
 use std::ffi::CStr;
 use std::fs;
@@ -150,7 +153,7 @@ fn handle_connection(mut stream: TcpStream) {
                         if content_len > MAX_BODY_BYTES {
                             let resp = json_response(
                                 413,
-                                err_json("Request body exceeds 4 MB limit"),
+                                err_json("Request body exceeds 8 MB limit"),
                             );
                             let _ = stream.write_all(&resp);
                             return;
@@ -210,7 +213,13 @@ pub fn handle_request_bytes(raw: &[u8]) -> Vec<u8> {
     let method = parts.next().unwrap_or("");
     let target = parts.next().unwrap_or("/");
     let (path, query) = target.split_once('?').unwrap_or((target, ""));
-    let body = &raw[header_end..];
+    let content_len = parse_content_length(&raw[..header_end]);
+    let body_end = if content_len > 0 {
+        (header_end + content_len).min(raw.len())
+    } else {
+        raw.len()
+    };
+    let body = &raw[header_end..body_end];
 
     match (method, path) {
         ("GET", "/") | ("GET", "/index.html") => {
@@ -241,6 +250,7 @@ pub fn handle_request_bytes(raw: &[u8]) -> Vec<u8> {
         ("POST", "/api/dump-ir") => handle_dump_ir(body),
         ("POST", "/api/batch") => handle_batch(body),
         ("POST", "/api/pick-folder") => handle_pick_folder(body),
+        ("POST", "/api/load-project-dir") => handle_load_project_dir(body),
         _ => json_response(404, err_json("Not found")),
     }
 }
@@ -421,6 +431,22 @@ fn handle_dump_ir(body: &[u8]) -> Vec<u8> {
         Ok(v) => v,
         Err(resp) => return resp,
     };
+
+    let proj_files = parse_project_files(&json);
+    if !proj_files.is_empty() {
+        let active_path = json.get_str("active_path");
+        return match dump_project_file_ir(&proj_files, active_path) {
+            Ok(ir) => json_response(
+                200,
+                JsonValue::Object(vec![
+                    ("ok".into(), JsonValue::Bool(true)),
+                    ("ir".into(), JsonValue::Str(ir)),
+                ]),
+            ),
+            Err(e) => json_response(200, err_json(e.to_string())),
+        };
+    }
+
     let code = json.get_str("code").unwrap_or("");
     let from = json
         .get_str("from")
@@ -457,6 +483,115 @@ fn handle_batch(body: &[u8]) -> Vec<u8> {
     };
     if let Err(e) = fs::create_dir_all(&out_dir) {
         return json_response(500, err_json(format!("Cannot create output_dir: {}", e)));
+    }
+    if !in_dir.is_dir() {
+        return json_response(400, err_json(format!("Cannot read input_dir: {} is not a directory", in_dir.display())));
+    }
+
+    if to_override != Some(Language::Cpp) && is_multifile_cpp_dir(&in_dir) {
+        let mut cpp_files = Vec::new();
+        collect_project_dir_files(&in_dir, &in_dir, &mut cpp_files);
+        let project_name = in_dir
+            .file_name()
+            .and_then(|s| s.to_str())
+            .filter(|s| !s.is_empty())
+            .unwrap_or("oxide_project");
+
+        let res = match transpile_cpp_project(project_name, &cpp_files) {
+            Ok(r) => r,
+            Err(e) => {
+                return json_response(
+                    200,
+                    JsonValue::Object(vec![
+                        ("ok".into(), JsonValue::Bool(true)),
+                        ("project_mode".into(), JsonValue::Bool(true)),
+                        ("total".into(), JsonValue::Number(1.0)),
+                        ("passed".into(), JsonValue::Number(0.0)),
+                        (
+                            "results".into(),
+                            JsonValue::Array(vec![batch_row(
+                                project_name,
+                                "Cargo.toml",
+                                false,
+                                0,
+                                false,
+                                0,
+                                0,
+                                Some(e.to_string()),
+                            )]),
+                        ),
+                    ]),
+                );
+            }
+        };
+
+        for f in &res.files {
+            let dest = out_dir.join(f.path.trim_start_matches('/'));
+            if let Some(parent) = dest.parent() {
+                let _ = fs::create_dir_all(parent);
+            }
+            if let Err(e) = fs::write(&dest, &f.content) {
+                return json_response(
+                    200,
+                    JsonValue::Object(vec![
+                        ("ok".into(), JsonValue::Bool(true)),
+                        ("project_mode".into(), JsonValue::Bool(true)),
+                        ("total".into(), JsonValue::Number(1.0)),
+                        ("passed".into(), JsonValue::Number(0.0)),
+                        (
+                            "results".into(),
+                            JsonValue::Array(vec![batch_row(
+                                project_name,
+                                &f.path,
+                                false,
+                                res.total_us,
+                                false,
+                                0,
+                                0,
+                                Some(e.to_string()),
+                            )]),
+                        ),
+                    ]),
+                );
+            }
+        }
+
+        let (ok, orig_ms, target_ms, err_opt) = if do_verify {
+            let rep = verifier::verify_cpp_project_equivalence(&cpp_files, &res.files);
+            (rep.success, rep.orig_compile_ms, rep.target_compile_ms, rep.error)
+        } else {
+            (true, 0, 0, None)
+        };
+
+        let total = res.files.len();
+        let passed = if ok { total } else { 0 };
+        let results: Vec<JsonValue> = res
+            .files
+            .iter()
+            .map(|f| {
+                batch_row(
+                    project_name,
+                    &f.path,
+                    ok,
+                    res.total_us,
+                    do_verify,
+                    orig_ms,
+                    target_ms,
+                    err_opt.clone(),
+                )
+            })
+            .collect();
+
+        return json_response(
+            200,
+            JsonValue::Object(vec![
+                ("ok".into(), JsonValue::Bool(true)),
+                ("project_mode".into(), JsonValue::Bool(true)),
+                ("total".into(), JsonValue::Number(total as f64)),
+                ("passed".into(), JsonValue::Number(passed as f64)),
+                ("results".into(), JsonValue::Array(results)),
+            ]),
+        );
     }
 
     let mut entries: Vec<PathBuf> = match fs::read_dir(&in_dir) {
@@ -547,6 +682,7 @@ fn handle_batch(body: &[u8]) -> Vec<u8> {
         200,
         JsonValue::Object(vec![
             ("ok".into(), JsonValue::Bool(true)),
+            ("project_mode".into(), JsonValue::Bool(false)),
             ("total".into(), JsonValue::Number(total as f64)),
             ("passed".into(), JsonValue::Number(passed as f64)),
             ("results".into(), JsonValue::Array(results)),
@@ -697,6 +833,7 @@ fn pick_folder_native(title: &str, initial_dir: Option<&Path>) -> Result<Option<
     let script = r#"
 on run argv
     set p to item 1 of argv
+    activate
     if (count of argv) > 1 then
         try
             return POSIX path of (choose folder with prompt p default location (POSIX file (item 2 of argv)))
@@ -948,34 +1085,43 @@ fn handle_get_project_example(query: &str) -> Vec<u8> {
     )
 }
 
-fn collect_project_dir_files(root: &Path, dir: &Path, out: &mut Vec<ProjectFile>) {
-    let Ok(rd) = fs::read_dir(dir) else {
-        return;
+fn handle_load_project_dir(body: &[u8]) -> Vec<u8> {
+    let json = match parse_body_json(body) {
+        Ok(v) => v,
+        Err(resp) => return resp,
     };
-    let mut entries: Vec<PathBuf> = rd.filter_map(|e| e.ok().map(|x| x.path())).collect();
-    entries.sort();
-    for p in entries {
-        if p.is_dir() {
-            collect_project_dir_files(root, &p, out);
-        } else if p.is_file() {
-            let ext = p
-                .extension()
-                .and_then(|e| e.to_str())
-                .unwrap_or("")
-                .to_ascii_lowercase();
-            if matches!(
-                ext.as_str(),
-                "h" | "hpp" | "hh" | "hxx" | "cpp" | "cc" | "cxx" | "c"
-            ) {
-                if let (Ok(rel), Ok(content)) = (p.strip_prefix(root), fs::read_to_string(&p)) {
-                    out.push(ProjectFile {
-                        path: rel.to_string_lossy().replace('\\', "/"),
-                        content,
-                    });
-                }
-            }
-        }
+    let path_str = json.get_str("path").unwrap_or("");
+    let Some(actual_dir) = resolve_batch_path(path_str, false) else {
+        return json_response(403, err_json("Invalid or unsafe project directory path"));
+    };
+    if !actual_dir.is_dir() {
+        return json_response(404, err_json("Project directory not found"));
     }
+    let mut files = Vec::new();
+    collect_project_dir_files(&actual_dir, &actual_dir, &mut files);
+    files.sort_by(|a, b| a.path.cmp(&b.path));
+    if files.is_empty() {
+        return json_response(
+            200,
+            err_json("No C/C++ (.h, .hpp, .cpp) files found in selected folder"),
+        );
+    }
+    let name = actual_dir
+        .file_name()
+        .and_then(|s| s.to_str())
+        .filter(|s| !s.is_empty())
+        .unwrap_or("cpp_project")
+        .to_string();
+
+    json_response(
+        200,
+        JsonValue::Object(vec![
+            ("ok".into(), JsonValue::Bool(true)),
+            ("name".into(), JsonValue::Str(name)),
+            ("path".into(), JsonValue::Str(actual_dir.to_string_lossy().into_owned())),
+            ("files".into(), files_to_json(&files)),
+        ]),
+    )
 }
 
 fn parse_project_files(json: &JsonValue) -> Vec<ProjectFile> {

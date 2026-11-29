@@ -280,6 +280,60 @@ fn cmd_batch(args: &[String]) -> i32 {
         return 1;
     }
 
+    if to_override != Some(Language::Cpp) && oxide_bridge::project::is_multifile_cpp_dir(&in_dir) {
+        let mut cpp_files = Vec::new();
+        oxide_bridge::project::collect_project_dir_files(&in_dir, &in_dir, &mut cpp_files);
+        let project_name = in_dir
+            .file_name()
+            .and_then(|s| s.to_str())
+            .filter(|s| !s.is_empty())
+            .unwrap_or("oxide_project");
+        let res = match oxide_bridge::project::transpile_cpp_project(project_name, &cpp_files) {
+            Ok(r) => r,
+            Err(e) => {
+                eprintln!("FAIL project {:?}: {}", in_dir, e);
+                return 1;
+            }
+        };
+        for f in &res.files {
+            let dest = out_dir.join(f.path.trim_start_matches('/'));
+            if let Some(parent) = dest.parent() {
+                let _ = fs::create_dir_all(parent);
+            }
+            if let Err(e) = fs::write(&dest, &f.content) {
+                eprintln!("FAIL writing {:?}: {}", dest, e);
+                return 1;
+            }
+        }
+        if verify {
+            let rep = verifier::verify_cpp_project_equivalence(&cpp_files, &res.files);
+            if rep.success {
+                println!(
+                    "PASS project {:?} -> {:?} ({} files, {}us, compile {}ms/{}ms)",
+                    project_name,
+                    out_dir,
+                    res.files.len(),
+                    res.total_us,
+                    rep.orig_compile_ms,
+                    rep.target_compile_ms
+                );
+                return 0;
+            } else {
+                eprintln!("FAIL project {:?}:\n{}", project_name, rep.error.unwrap_or_default());
+                return 1;
+            }
+        } else {
+            println!(
+                "OK   project {:?} -> {:?} ({} files, {}us)",
+                project_name,
+                out_dir,
+                res.files.len(),
+                res.total_us
+            );
+            return 0;
+        }
+    }
+
     let mut entries: Vec<PathBuf> = match fs::read_dir(&in_dir) {
         Ok(rd) => rd.filter_map(|e| e.ok().map(|x| x.path())).collect(),
         Err(e) => {

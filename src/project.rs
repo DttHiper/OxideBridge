@@ -8,6 +8,8 @@ use crate::ir::*;
 use crate::passes::symbols::SymbolTable;
 use crate::passes::{cpp_lowering, mutability, normalize};
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::fs;
+use std::path::Path;
 use std::time::Instant;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -236,20 +238,86 @@ fn prescan_type_names(files: &[ProjectFile]) -> HashSet<String> {
     types
 }
 
-/// Transpiles a multi-file C++ project (`.h`/`.hpp`/`.cpp`) into a modular Rust Cargo crate.
-pub fn transpile_cpp_project(
-    project_name: &str,
-    input_files: &[ProjectFile],
-) -> Result<ProjectTranspileResult, TranspileError> {
-    let t0 = Instant::now();
-
+/// Filters C/C++ project files, normalizes relative paths, and strips a shared top directory.
+pub fn normalize_project_files(input_files: &[ProjectFile]) -> Vec<ProjectFile> {
     let raw_cpp: Vec<(String, String)> = input_files
         .iter()
         .map(|f| (normalize_rel_path(&f.path), f.content.clone()))
         .filter(|(p, _)| is_header_ext(p) || is_source_ext(p))
         .collect();
+    strip_common_top_dir(&raw_cpp)
+}
 
-    if raw_cpp.is_empty() {
+/// Recursively collects C/C++ header and source files under `dir` relative to `root`.
+pub fn collect_project_dir_files(root: &Path, dir: &Path, out: &mut Vec<ProjectFile>) {
+    let Ok(rd) = fs::read_dir(dir) else {
+        return;
+    };
+    let mut entries: Vec<_> = rd.filter_map(|e| e.ok().map(|x| x.path())).collect();
+    entries.sort();
+    for p in entries {
+        if p.is_dir() {
+            collect_project_dir_files(root, &p, out);
+        } else if p.is_file() {
+            let ext = p
+                .extension()
+                .and_then(|e| e.to_str())
+                .unwrap_or("")
+                .to_ascii_lowercase();
+            if matches!(
+                ext.as_str(),
+                "h" | "hpp" | "hh" | "hxx" | "cpp" | "cc" | "cxx" | "c"
+            ) {
+                if let (Ok(rel), Ok(content)) = (p.strip_prefix(root), fs::read_to_string(&p)) {
+                    out.push(ProjectFile {
+                        path: rel.to_string_lossy().replace('\\', "/"),
+                        content,
+                    });
+                }
+            }
+        }
+    }
+}
+
+/// Returns `true` when `dir` represents a multi-file C/C++ project rather than a flat single-file batch folder.
+pub fn is_multifile_cpp_dir(dir: &Path) -> bool {
+    if let Ok(rd) = fs::read_dir(dir) {
+        let has_top_rust = rd
+            .filter_map(|e| e.ok().map(|x| x.path()))
+            .any(|p| p.is_file() && p.extension().and_then(|e| e.to_str()) == Some("rs"));
+        if has_top_rust {
+            return false;
+        }
+    }
+    let mut files = Vec::new();
+    collect_project_dir_files(dir, dir, &mut files);
+    if files.is_empty() {
+        return false;
+    }
+    if files.iter().any(|f| is_header_ext(&f.path)) {
+        return true;
+    }
+    if files.len() >= 2 {
+        let all_paths: HashSet<String> = files.iter().map(|f| f.path.clone()).collect();
+        for f in &files {
+            let dirs = scan_directives(&f.content);
+            for inc in &dirs.includes {
+                if resolve_include(&f.path, inc, &all_paths).is_some() {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
+/// Dumps IR for a C++ project file (or all files) using project-wide macros and known types.
+pub fn dump_project_file_ir(
+    input_files: &[ProjectFile],
+    active_path: Option<&str>,
+) -> Result<String, TranspileError> {
+    let files = normalize_project_files(input_files);
+    if files.is_empty() {
         return Err(TranspileError::new(
             "project",
             "No C/C++ (.h, .hpp, .cpp) files found in project",
@@ -257,7 +325,69 @@ pub fn transpile_cpp_project(
         ));
     }
 
-    let files = strip_common_top_dir(&raw_cpp);
+    let all_paths: HashSet<String> = files.iter().map(|f| f.path.clone()).collect();
+    let content_map: HashMap<String, &str> = files
+        .iter()
+        .map(|f| (f.path.clone(), f.content.as_str()))
+        .collect();
+    let mut adj: HashMap<String, Vec<String>> = HashMap::new();
+    for f in &files {
+        let dirs = scan_directives(&f.content);
+        let deps = dirs
+            .includes
+            .iter()
+            .filter_map(|inc| resolve_include(&f.path, inc, &all_paths))
+            .collect();
+        adj.insert(f.path.clone(), deps);
+    }
+    let known_types = prescan_type_names(&files);
+
+    let active_norm = active_path.map(normalize_rel_path);
+    let matched: Vec<&ProjectFile> = if let Some(ref target) = active_norm {
+        let exact: Vec<&ProjectFile> = files
+            .iter()
+            .filter(|f| f.path == *target || f.path.ends_with(&format!("/{}", target)))
+            .collect();
+        if exact.is_empty() {
+            files.iter().collect()
+        } else {
+            exact
+        }
+    } else {
+        files.iter().collect()
+    };
+
+    let multiple = matched.len() > 1;
+    let mut sections = Vec::with_capacity(matched.len());
+    for f in matched {
+        let macros = collect_transitive_macros(&f.path, &content_map, &adj);
+        let mut prog = parse_cpp_with_context(&f.content, &macros, known_types.clone())?;
+        crate::passes::run_passes(&mut prog, Language::Rust);
+        let ir = crate::ir::visitor::format_ir(&prog);
+        if multiple {
+            sections.push(format!("// === {} ===\n{}", f.path, ir));
+        } else {
+            sections.push(ir);
+        }
+    }
+    Ok(sections.join("\n"))
+}
+
+/// Transpiles a multi-file C++ project (`.h`/`.hpp`/`.cpp`) into a modular Rust Cargo crate.
+pub fn transpile_cpp_project(
+    project_name: &str,
+    input_files: &[ProjectFile],
+) -> Result<ProjectTranspileResult, TranspileError> {
+    let t0 = Instant::now();
+
+    let files = normalize_project_files(input_files);
+    if files.is_empty() {
+        return Err(TranspileError::new(
+            "project",
+            "No C/C++ (.h, .hpp, .cpp) files found in project",
+            None,
+        ));
+    }
     let all_paths: HashSet<String> = files.iter().map(|f| f.path.clone()).collect();
     let content_map: HashMap<String, &str> = files
         .iter()

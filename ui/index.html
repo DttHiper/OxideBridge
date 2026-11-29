@@ -109,10 +109,8 @@
                 <input type="file" id="multi-file-upload" multiple accept=".h,.hpp,.hh,.hxx,.cpp,.cc,.cxx,.c" hidden />
               </label>
 
-              <label class="btn btn-ghost" for="folder-upload">
-                <span data-i18n="select_folder">Select Folder</span>
-                <input type="file" id="folder-upload" webkitdirectory directory multiple hidden />
-              </label>
+              <button class="btn btn-ghost" id="select-project-folder-btn" type="button" data-i18n="select_folder">Select Folder</button>
+              <input type="file" id="folder-upload" webkitdirectory directory multiple hidden />
 
               <button class="btn btn-ghost" id="add-project-file-btn" data-i18n="new_file">+ New File</button>
             </div>
@@ -265,6 +263,9 @@
             <button class="btn btn-ghost preset-btn" data-in="examples/cpp_to_rust" data-out="generated/rust" data-to="rust">
               examples/cpp_to_rust → Rust
             </button>
+            <button class="btn btn-ghost preset-btn" data-in="examples/cpp_multifile_project" data-out="generated/rust_crate" data-to="rust">
+              examples/cpp_multifile_project → Rust Crate
+            </button>
           </div>
           <div class="batch-form">
             <label class="field">
@@ -284,6 +285,7 @@
             <label class="field small">
               <span data-i18n="batch_to_label">Target Language</span>
               <select id="batch-to">
+                <option value="auto" data-i18n="batch_to_auto">Auto</option>
                 <option value="cpp">C++20</option>
                 <option value="rust">Rust</option>
               </select>

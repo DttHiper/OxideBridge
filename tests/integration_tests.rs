@@ -962,3 +962,102 @@ fn test_batch_absolute_paths_and_traversal_guard() {
 
     let _ = fs::remove_dir_all(&base);
 }
+
+#[test]
+fn test_batch_multifile_cpp_projects_auto_detected() {
+    for proj in ["cpp_multifile_project", "cpp_multifile_mini_engine"] {
+        let out_dir = std::env::temp_dir().join(format!(
+            "oxidebridge_batch_proj_{}_{}",
+            proj,
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&out_dir);
+
+        let payload = JsonValue::Object(vec![
+            ("input_dir".into(), JsonValue::Str(format!("examples/{}", proj))),
+            (
+                "output_dir".into(),
+                JsonValue::Str(out_dir.to_string_lossy().into_owned()),
+            ),
+            ("to".into(), JsonValue::Str("auto".into())),
+            ("verify".into(), JsonValue::Bool(true)),
+        ])
+        .to_json_string();
+
+        let (headers, body) = http_post("/api/batch", &payload);
+        assert!(headers.contains("200 OK"), "headers: {}", headers);
+        let res = parse_json(&body).unwrap();
+        assert_eq!(res.get_bool("ok"), Some(true));
+        assert_eq!(res.get_bool("project_mode"), Some(true));
+        let total = res.get("total").and_then(|v| match v {
+            JsonValue::Number(n) => Some(*n),
+            _ => None,
+        });
+        let passed = res.get("passed").and_then(|v| match v {
+            JsonValue::Number(n) => Some(*n),
+            _ => None,
+        });
+        assert!(total.is_some() && total == passed && total.unwrap() >= 4.0, "res={}", body);
+        assert!(out_dir.join("Cargo.toml").is_file());
+        assert!(out_dir.join("src").join("main.rs").is_file());
+
+        let _ = fs::remove_dir_all(&out_dir);
+    }
+}
+
+#[test]
+fn test_project_dump_ir_and_load_project_dir() {
+    let bad_payload = JsonValue::Object(vec![
+        ("path".into(), JsonValue::Str("../outside".into())),
+    ])
+    .to_json_string();
+    let (bad_h, _) = http_post("/api/load-project-dir", &bad_payload);
+    assert!(bad_h.contains("403"), "expected 403, got {}", bad_h);
+
+    let load_payload = JsonValue::Object(vec![
+        ("path".into(), JsonValue::Str("examples/cpp_multifile_mini_engine".into())),
+    ])
+    .to_json_string();
+    let (load_h, load_b) = http_post("/api/load-project-dir", &load_payload);
+    assert!(load_h.contains("200 OK"));
+    let loaded = parse_json(&load_b).unwrap();
+    assert_eq!(loaded.get_bool("ok"), Some(true));
+    let files_val = loaded.get("files").cloned().unwrap();
+
+    let ir_payload = JsonValue::Object(vec![
+        ("files".into(), files_val),
+        ("active_path".into(), JsonValue::Str("main.cpp".into())),
+        ("from".into(), JsonValue::Str("cpp".into())),
+    ])
+    .to_json_string();
+    let (ir_h, ir_b) = http_post("/api/dump-ir", &ir_payload);
+    assert!(ir_h.contains("200 OK"));
+    let ir_res = parse_json(&ir_b).unwrap();
+    assert_eq!(ir_res.get_bool("ok"), Some(true), "ir_b={}", ir_b);
+    assert!(!ir_res.get_str("ir").unwrap_or("").trim().is_empty());
+}
+
+#[test]
+fn test_verify_prefixed_nested_cpp_project() {
+    let cpp_files = vec![
+        oxide_bridge::project::ProjectFile {
+            path: "myproj/include/math_util.h".into(),
+            content: "#pragma once\nint add_one(int x);\n".into(),
+        },
+        oxide_bridge::project::ProjectFile {
+            path: "myproj/src/math_util.cpp".into(),
+            content: "#include \"include/math_util.h\"\nint add_one(int x) { return x + 1; }\n".into(),
+        },
+        oxide_bridge::project::ProjectFile {
+            path: "myproj/src/main.cpp".into(),
+            content: "#include <iostream>\n#include \"include/math_util.h\"\nint main() { std::cout << add_one(41) << \"\\n\"; return 0; }\n".into(),
+        },
+    ];
+    let res = oxide_bridge::project::transpile_cpp_project("myproj", &cpp_files).unwrap();
+    let rep = verifier::verify_cpp_project_equivalence(&cpp_files, &res.files);
+    assert!(
+        rep.success,
+        "Prefixed nested C++ project verify failed:\n{}",
+        rep.error.unwrap_or_default()
+    );
+}

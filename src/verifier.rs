@@ -142,12 +142,17 @@ pub fn verify_cpp_project_equivalence(
         return fail_report(format!("Failed to create temp dir: {}", e));
     }
 
+    let norm_cpp = crate::project::normalize_project_files(cpp_files);
     let mut cpp_sources: Vec<PathBuf> = Vec::new();
-    for f in cpp_files {
+    let mut include_dirs: Vec<PathBuf> = vec![cpp_dir.clone()];
+    for f in &norm_cpp {
         let rel = f.path.trim_start_matches('/');
         let dest = cpp_dir.join(rel);
         if let Some(parent) = dest.parent() {
             let _ = fs::create_dir_all(parent);
+            if !include_dirs.iter().any(|d| d == parent) {
+                include_dirs.push(parent.to_path_buf());
+            }
         }
         if let Err(e) = fs::write(&dest, &f.content) {
             let _ = fs::remove_dir_all(&tmp_dir);
@@ -161,6 +166,11 @@ pub fn verify_cpp_project_equivalence(
         {
             cpp_sources.push(dest);
         }
+    }
+
+    if cpp_sources.is_empty() {
+        let _ = fs::remove_dir_all(&tmp_dir);
+        return fail_report("No C++ source (.cpp/.cc/.cxx/.c) files to compile".to_string());
     }
 
     for f in rust_files {
@@ -185,9 +195,10 @@ pub fn verify_cpp_project_equivalence(
         .arg("-std=c++20")
         .arg("-O2")
         .arg("-Wall")
-        .arg("-Wextra")
-        .arg("-I")
-        .arg(&cpp_dir);
+        .arg("-Wextra");
+    for inc in &include_dirs {
+        cpp_cmd.arg("-I").arg(inc);
+    }
     for s in &cpp_sources {
         cpp_cmd.arg(s);
     }
@@ -316,6 +327,15 @@ fn find_in_path(name: &str) -> Option<PathBuf> {
 fn find_compiler(name: &str) -> PathBuf {
     if let Some(p) = find_in_path(name) {
         return p;
+    }
+    #[cfg(not(windows))]
+    {
+        for dir in ["/opt/homebrew/bin", "/usr/local/bin"] {
+            let candidate = Path::new(dir).join(name);
+            if candidate.is_file() {
+                return candidate;
+            }
+        }
     }
     if name == "rustc" {
         if let Ok(home) = std::env::var("HOME").or_else(|_| std::env::var("USERPROFILE")) {

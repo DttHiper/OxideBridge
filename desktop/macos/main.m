@@ -18,38 +18,38 @@ extern uint16_t oxide_bridge_start_embedded_server(const char *resource_dir);
     NSMenuItem *appItem = [[NSMenuItem alloc] init];
     [mainMenu addItem:appItem];
     NSMenu *appMenu = [[NSMenu alloc] initWithTitle:@"OxideBridge"];
-    [appMenu addItemWithTitle:@"OxideBridge Hakkında" action:@selector(orderFrontStandardAboutPanel:) keyEquivalent:@""];
+    [appMenu addItemWithTitle:@"About OxideBridge" action:@selector(orderFrontStandardAboutPanel:) keyEquivalent:@""];
     [appMenu addItem:[NSMenuItem separatorItem]];
-    [appMenu addItemWithTitle:@"Gizle" action:@selector(hide:) keyEquivalent:@"h"];
-    [appMenu addItemWithTitle:@"Çıkış" action:@selector(terminate:) keyEquivalent:@"q"];
+    [appMenu addItemWithTitle:@"Hide" action:@selector(hide:) keyEquivalent:@"h"];
+    [appMenu addItemWithTitle:@"Quit" action:@selector(terminate:) keyEquivalent:@"q"];
     [appItem setSubmenu:appMenu];
 
     // Edit menu (enables Cmd+C/V/X/A/Z in WKWebView)
     NSMenuItem *editItem = [[NSMenuItem alloc] init];
     [mainMenu addItem:editItem];
-    NSMenu *editMenu = [[NSMenu alloc] initWithTitle:@"Düzen"];
-    [editMenu addItemWithTitle:@"Geri Al" action:@selector(undo:) keyEquivalent:@"z"];
-    [editMenu addItemWithTitle:@"Yinele" action:@selector(redo:) keyEquivalent:@"Z"];
+    NSMenu *editMenu = [[NSMenu alloc] initWithTitle:@"Edit"];
+    [editMenu addItemWithTitle:@"Undo" action:@selector(undo:) keyEquivalent:@"z"];
+    [editMenu addItemWithTitle:@"Redo" action:@selector(redo:) keyEquivalent:@"Z"];
     [editMenu addItem:[NSMenuItem separatorItem]];
-    [editMenu addItemWithTitle:@"Kes" action:@selector(cut:) keyEquivalent:@"x"];
-    [editMenu addItemWithTitle:@"Kopyala" action:@selector(copy:) keyEquivalent:@"c"];
-    [editMenu addItemWithTitle:@"Yapıştır" action:@selector(paste:) keyEquivalent:@"v"];
-    [editMenu addItemWithTitle:@"Tümünü Seç" action:@selector(selectAll:) keyEquivalent:@"a"];
+    [editMenu addItemWithTitle:@"Cut" action:@selector(cut:) keyEquivalent:@"x"];
+    [editMenu addItemWithTitle:@"Copy" action:@selector(copy:) keyEquivalent:@"c"];
+    [editMenu addItemWithTitle:@"Paste" action:@selector(paste:) keyEquivalent:@"v"];
+    [editMenu addItemWithTitle:@"Select All" action:@selector(selectAll:) keyEquivalent:@"a"];
     [editItem setSubmenu:editMenu];
 
     // View menu
     NSMenuItem *viewItem = [[NSMenuItem alloc] init];
     [mainMenu addItem:viewItem];
-    NSMenu *viewMenu = [[NSMenu alloc] initWithTitle:@"Görünüm"];
-    [viewMenu addItemWithTitle:@"Yenile" action:@selector(reloadPage:) keyEquivalent:@"r"];
+    NSMenu *viewMenu = [[NSMenu alloc] initWithTitle:@"View"];
+    [viewMenu addItemWithTitle:@"Reload" action:@selector(reloadPage:) keyEquivalent:@"r"];
     [viewItem setSubmenu:viewMenu];
 
     // Window menu
     NSMenuItem *winItem = [[NSMenuItem alloc] init];
     [mainMenu addItem:winItem];
-    NSMenu *winMenu = [[NSMenu alloc] initWithTitle:@"Pencere"];
-    [winMenu addItemWithTitle:@"Küçült" action:@selector(performMiniaturize:) keyEquivalent:@"m"];
-    [winMenu addItemWithTitle:@"Tam Ekran / Büyüt" action:@selector(performZoom:) keyEquivalent:@""];
+    NSMenu *winMenu = [[NSMenu alloc] initWithTitle:@"Window"];
+    [winMenu addItemWithTitle:@"Minimize" action:@selector(performMiniaturize:) keyEquivalent:@"m"];
+    [winMenu addItemWithTitle:@"Zoom" action:@selector(performZoom:) keyEquivalent:@""];
     [winItem setSubmenu:winMenu];
 
     [NSApp setMainMenu:mainMenu];
@@ -93,6 +93,7 @@ extern uint16_t oxide_bridge_start_embedded_server(const char *resource_dir);
     [config.userContentController addScriptMessageHandler:self name:@"copyText"];
     [config.userContentController addScriptMessageHandler:self name:@"saveFile"];
     [config.userContentController addScriptMessageHandler:self name:@"saveBinaryFile"];
+    [config.userContentController addScriptMessageHandler:self name:@"pickFolder"];
 
     self.webView = [[WKWebView alloc] initWithFrame:[[self.window contentView] bounds] configuration:config];
     [self.webView setAutoresizingMask:(NSViewWidthSizable | NSViewHeightSizable)];
@@ -148,10 +149,97 @@ extern uint16_t oxide_bridge_start_embedded_server(const char *resource_dir);
                 }
             }];
         }
+    } else if ([message.name isEqualToString:@"pickFolder"]) {
+        NSNumber *reqId = [dict[@"id"] isKindOfClass:[NSNumber class]] ? dict[@"id"] : @0;
+        NSString *title = [dict[@"title"] isKindOfClass:[NSString class]] ? dict[@"title"] : @"Select Folder";
+        NSString *initialDir = [dict[@"initialDir"] isKindOfClass:[NSString class]] ? dict[@"initialDir"] : @"";
+
+        NSOpenPanel *panel = [NSOpenPanel openPanel];
+        [panel setCanChooseFiles:NO];
+        [panel setCanChooseDirectories:YES];
+        [panel setCanCreateDirectories:YES];
+        [panel setAllowsMultipleSelection:NO];
+        [panel setPrompt:@"Select"];
+        if (title.length > 0) {
+            [panel setMessage:title];
+        }
+        if (initialDir.length > 0) {
+            BOOL isDir = NO;
+            if ([[NSFileManager defaultManager] fileExistsAtPath:initialDir isDirectory:&isDir] && isDir) {
+                [panel setDirectoryURL:[NSURL fileURLWithPath:initialDir isDirectory:YES]];
+            }
+        }
+        __weak typeof(self) weakSelf = self;
+        [panel beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse result) {
+            NSString *argJson = @"null";
+            if (result == NSModalResponseOK && panel.URL != nil) {
+                NSData *jsonData = [NSJSONSerialization dataWithJSONObject:@[panel.URL.path] options:0 error:nil];
+                if (jsonData != nil) {
+                    NSString *arr = [[NSString alloc] initWithData:jsonData encoding:NSUTF8StringEncoding];
+                    if (arr.length >= 2) {
+                        argJson = [arr substringWithRange:NSMakeRange(1, arr.length - 2)];
+                    }
+                }
+            }
+            NSString *js = [NSString stringWithFormat:@"window.__oxideResolveFolderPick && window.__oxideResolveFolderPick(%@, %@);", reqId, argJson];
+            [weakSelf.webView evaluateJavaScript:js completionHandler:nil];
+        }];
     }
 }
 
-#pragma mark - WKUIDelegate (<input type="file"> support)
+#pragma mark - WKUIDelegate (file panels & JS dialogs)
+
+- (void)webView:(WKWebView *)webView
+runJavaScriptAlertPanelWithMessage:(NSString *)message
+initiatedByFrame:(WKFrameInfo *)frame
+completionHandler:(void (^)(void))completionHandler {
+    NSAlert *alert = [[NSAlert alloc] init];
+    [alert setMessageText:@"OxideBridge"];
+    [alert setInformativeText:message ?: @""];
+    [alert addButtonWithTitle:@"OK"];
+    [alert beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse returnCode) {
+        (void)returnCode;
+        completionHandler();
+    }];
+}
+
+- (void)webView:(WKWebView *)webView
+runJavaScriptConfirmPanelWithMessage:(NSString *)message
+initiatedByFrame:(WKFrameInfo *)frame
+completionHandler:(void (^)(BOOL))completionHandler {
+    NSAlert *alert = [[NSAlert alloc] init];
+    [alert setMessageText:@"OxideBridge"];
+    [alert setInformativeText:message ?: @""];
+    [alert addButtonWithTitle:@"OK"];
+    [alert addButtonWithTitle:@"Cancel"];
+    [alert beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse returnCode) {
+        completionHandler(returnCode == NSAlertFirstButtonReturn);
+    }];
+}
+
+- (void)webView:(WKWebView *)webView
+runJavaScriptTextInputPanelWithPrompt:(NSString *)prompt
+defaultText:(NSString *)defaultText
+initiatedByFrame:(WKFrameInfo *)frame
+completionHandler:(void (^)(NSString * _Nullable))completionHandler {
+    NSAlert *alert = [[NSAlert alloc] init];
+    [alert setMessageText:prompt ?: @""];
+    [alert addButtonWithTitle:@"OK"];
+    [alert addButtonWithTitle:@"Cancel"];
+
+    NSTextField *input = [[NSTextField alloc] initWithFrame:NSMakeRect(0, 0, 280, 24)];
+    [input setStringValue:defaultText ?: @""];
+    [alert setAccessoryView:input];
+    [[alert window] makeFirstResponder:input];
+
+    [alert beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse returnCode) {
+        if (returnCode == NSAlertFirstButtonReturn) {
+            completionHandler([input stringValue]);
+        } else {
+            completionHandler(nil);
+        }
+    }];
+}
 
 - (void)webView:(WKWebView *)webView
 runOpenPanelWithParameters:(WKOpenPanelParameters *)parameters
