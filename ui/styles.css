@@ -228,6 +228,40 @@ html, body {
 }
 
 .icon-btn:hover { border-color: var(--border-strong); }
+
+.ui-lang-switch {
+  display: inline-flex;
+  align-items: center;
+  height: 34px;
+  padding: 2px;
+  gap: 2px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+}
+
+.ui-lang-btn {
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  padding: 0 8px;
+  height: 100%;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: background-color 150ms ease, color 150ms ease;
+}
+
+.ui-lang-btn:hover {
+  color: var(--text);
+}
+
+.ui-lang-btn.active {
+  background: var(--accent-soft, rgba(59, 130, 246, 0.18));
+  color: var(--text);
+}
 .icon-btn:active { transform: scale(0.95); }
 .icon-btn svg { width: 16px; height: 16px; }
 

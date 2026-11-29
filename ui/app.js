@@ -1,7 +1,255 @@
 (() => {
   "use strict";
 
+  const I18N = {
+    en: {
+      brand_sub: "C++ ↔ Rust Studio",
+      aria_views: "Views",
+      aria_ui_lang: "UI Language",
+      aria_mode: "Mode",
+      aria_example: "Select Example",
+      aria_proj_example: "Select Project Example",
+      aria_output_tabs: "Generated Module Files",
+      nav_transpiler: "Transpiler",
+      nav_ir: "IR Inspector",
+      nav_batch: "Batch",
+      live_title: "Transpile live while typing (120ms debounce)",
+      live_label: "Live",
+      theme_title: "Toggle Theme (Dark / Light)",
+      theme_aria: "Toggle Theme",
+      mode_single: "Single File",
+      mode_project: "Multi-File",
+      swap_title: "Swap Languages",
+      example_placeholder: "Load example...",
+      open_file: "Open File",
+      proj_example_placeholder: "Project example...",
+      select_files: "Select Files",
+      select_folder: "Select Folder",
+      new_file: "+ New File",
+      btn_transpile: "Transpile",
+      btn_verify: "Compile & Verify",
+      verify_title: "Compile & Compare Outputs (Ctrl/Cmd + Shift + Enter)",
+      drop_hint: "Drop .cpp / .h / .rs files or a project folder here",
+      btn_clear: "Clear",
+      project_files: "Project Files",
+      editor_placeholder: "Write or drag & drop your C++ or Rust code here...",
+      btn_copy: "Copy",
+      btn_download: "Download",
+      btn_download_zip: "Download ZIP",
+      btn_close: "Close",
+      orig_stdout_label: "Original Output (stdout)",
+      target_stdout_label: "Transpiled Output (stdout)",
+      stat_parse: "Parse",
+      stat_pass: "Passes",
+      stat_codegen: "Codegen",
+      stat_total: "Total",
+      stat_items: "IR Items",
+      status_ready: "Ready",
+      status_ok: "Transpiled successfully",
+      status_err: "Transpile error",
+      status_conn_err: "Server connection error",
+      status_proj_ok: "Project transpiled successfully",
+      status_proj_err: "Project transpile error",
+      ir_title: "Intermediate Representation (IR) Tree",
+      btn_refresh: "Refresh",
+      btn_copy_ir: "Copy IR",
+      ir_empty: "Enter code in the Transpiler tab to inspect IR...",
+      ir_err: "Error",
+      ir_conn_err: "Connection error",
+      batch_presets: "Quick Presets:",
+      batch_in_label: "Input Directory",
+      batch_out_label: "Output Directory",
+      batch_to_label: "Target Language",
+      btn_run_batch: "Run Batch",
+      btn_running: "Running...",
+      kpi_total: "Total Files",
+      kpi_passed: "Passed",
+      kpi_avg: "Avg. Transpile",
+      th_file: "File",
+      th_output: "Output",
+      th_status: "Status",
+      th_time: "Transpile Time",
+      th_compile: "Compile (Original / Target)",
+      batch_empty: "Click the button above to run a batch transpilation.",
+      meta_lines_chars: "{lines} lines · {chars} chars",
+      src_pane: "Source Code ({lang})",
+      dst_pane: "Transpiled Code ({lang})",
+      src_file_pane: "Source: {path}",
+      dst_file_pane: "Output: {path}",
+      ir_source: "Source: {lang}",
+      cpp_examples_group: "C++ → Rust Examples",
+      rs_examples_group: "Rust → C++20 Examples",
+      multi_file_tag: "Multi-File",
+      verify_enter_code: "Enter code first before verifying.",
+      verify_compiling: "COMPILING...",
+      verify_proj_compiling: "COMPILING PROJECT...",
+      verify_err_pill: "ERROR ✕",
+      verify_pass_pill: "VERIFIED ✓",
+      verify_fail_pill: "VERIFICATION FAILED ✕",
+      verify_conn_pill: "CONNECTION ERROR",
+      verify_unknown_err: "Unknown error",
+      verify_mismatch: "Output mismatch",
+      verify_empty_out: "(empty output)",
+      verify_times_single: "Original: {orig}ms · Target: {target}ms",
+      verify_times_proj: "C++20: {orig}ms · Rust Crate: {target}ms",
+      verify_pass_toast: "Compilation and output verification passed!",
+      verify_proj_pass_toast: "Multi-file compilation and output verification passed!",
+      verify_proj_enter: "Load project files first before verifying.",
+      ex_load_fail: "Failed to load example",
+      ex_load_err: "Error loading example",
+      proj_load_fail: "Failed to load project example",
+      proj_load_err: "Error loading project example",
+      file_loaded: "{name} loaded",
+      files_loaded: "{count} files loaded",
+      no_cpp_files: "No supported .h/.hpp/.cpp files found",
+      copied_code: "Transpiled code copied to clipboard",
+      copied_ir: "IR output copied to clipboard",
+      batch_err: "Batch transpile error",
+      batch_done: "Batch complete: {passed}/{total} passed",
+      batch_conn_err: "Connection error during batch run",
+      pill_verified: "VERIFIED ✓",
+      pill_transpiled: "TRANSPILED ✓",
+      pill_error: "ERROR ✕",
+      remove_file: "Remove File",
+      chip_modules: "Modules",
+      chip_guards: "Header Guards",
+      chip_fdecl: "Forward Decl",
+      chip_cycles: "Circular Deps",
+      cycles_resolved: "{count} resolved",
+      items_files: "{count} files",
+      prompt_new_file: "New file name (.h, .hpp, or .cpp):",
+      zip_transpile_first: "Transpile the project before downloading",
+      zip_create_fail: "Could not create ZIP",
+      zip_dl_fail: "Failed to download ZIP",
+      zip_dl_ok: "Rust project downloaded as ZIP",
+      zip_dl_err: "Error downloading ZIP",
+    },
+    tr: {
+      brand_sub: "C++ ↔ Rust Stüdyo",
+      aria_views: "Görünümler",
+      aria_ui_lang: "Arayüz Dili",
+      aria_mode: "Çalışma Modu",
+      aria_example: "Örnek Kod Seç",
+      aria_proj_example: "Proje Örneği Seç",
+      aria_output_tabs: "Üretilen Modül Dosyaları",
+      nav_transpiler: "Dönüştürücü",
+      nav_ir: "IR İnceleyici",
+      nav_batch: "Toplu Çeviri",
+      live_title: "Yazarken anlık çevir (120ms debounce)",
+      live_label: "Canlı Çeviri",
+      theme_title: "Tema Değiştir (Koyu / Açık)",
+      theme_aria: "Tema Değiştir",
+      mode_single: "Tek Dosya",
+      mode_project: "Çoklu Dosya",
+      swap_title: "Dilleri Değiştir",
+      example_placeholder: "Örnek yükle...",
+      open_file: "Dosya Aç",
+      proj_example_placeholder: "Proje örneği...",
+      select_files: "Dosyalar Seç",
+      select_folder: "Klasör Seç",
+      new_file: "+ Yeni Dosya",
+      btn_transpile: "Çevir",
+      btn_verify: "Derle & Doğrula",
+      verify_title: "Derle ve Çıktıları Karşılaştır (Ctrl/Cmd + Shift + Enter)",
+      drop_hint: ".cpp / .h / .rs dosyalarını veya proje klasörünü buraya bırakın",
+      btn_clear: "Temizle",
+      project_files: "Proje Dosyaları",
+      editor_placeholder: "C++ veya Rust kodunuzu buraya yazın veya sürükleyip bırakın...",
+      btn_copy: "Kopyala",
+      btn_download: "İndir",
+      btn_download_zip: "ZIP İndir",
+      btn_close: "Kapat",
+      orig_stdout_label: "Orijinal Çıktı (stdout)",
+      target_stdout_label: "Çevrilen Çıktı (stdout)",
+      stat_parse: "Parse",
+      stat_pass: "Analiz",
+      stat_codegen: "Kod Üretimi",
+      stat_total: "Toplam",
+      stat_items: "IR Öğe",
+      status_ready: "Hazır",
+      status_ok: "Çeviri başarılı",
+      status_err: "Çeviri hatası",
+      status_conn_err: "Sunucu bağlantı hatası",
+      status_proj_ok: "Proje çevirisi başarılı",
+      status_proj_err: "Proje çeviri hatası",
+      ir_title: "Ara Temsil (IR) Ağacı",
+      btn_refresh: "Yenile",
+      btn_copy_ir: "IR Kopyala",
+      ir_empty: "IR görüntülemek için Dönüştürücü sekmesine kod girin...",
+      ir_err: "Hata",
+      ir_conn_err: "Bağlantı hatası",
+      batch_presets: "Hızlı Şablonlar:",
+      batch_in_label: "Girdi Klasörü",
+      batch_out_label: "Çıktı Klasörü",
+      batch_to_label: "Hedef Dil",
+      btn_run_batch: "Toplu Çalıştır",
+      btn_running: "Çalıştırılıyor...",
+      kpi_total: "Toplam Dosya",
+      kpi_passed: "Başarılı",
+      kpi_avg: "Ort. Çeviri",
+      th_file: "Dosya",
+      th_output: "Çıktı",
+      th_status: "Durum",
+      th_time: "Çeviri Süresi",
+      th_compile: "Derleme (Orijinal / Hedef)",
+      batch_empty: "Toplu çeviri çalıştırmak için yukarıdaki butona tıklayın.",
+      meta_lines_chars: "{lines} satır · {chars} krk",
+      src_pane: "Kaynak Kod ({lang})",
+      dst_pane: "Çevrilen Kod ({lang})",
+      src_file_pane: "Kaynak: {path}",
+      dst_file_pane: "Çıktı: {path}",
+      ir_source: "Kaynak: {lang}",
+      cpp_examples_group: "C++ → Rust Örnekleri",
+      rs_examples_group: "Rust → C++20 Örnekleri",
+      multi_file_tag: "Çoklu Dosya",
+      verify_enter_code: "Doğrulamak için önce kod girin.",
+      verify_compiling: "DERLENİYOR...",
+      verify_proj_compiling: "PROJE DERLENİYOR...",
+      verify_err_pill: "HATA ✕",
+      verify_pass_pill: "DOĞRULANDI ✓",
+      verify_fail_pill: "DOĞRULAMA BAŞARISIZ ✕",
+      verify_conn_pill: "BAĞLANTI HATASI",
+      verify_unknown_err: "Bilinmeyen hata",
+      verify_mismatch: "Çıktı uyuşmazlığı",
+      verify_empty_out: "(boş çıktı)",
+      verify_times_single: "Orijinal: {orig}ms · Hedef: {target}ms",
+      verify_times_proj: "C++20: {orig}ms · Rust Crate: {target}ms",
+      verify_pass_toast: "Derleme ve çıktı doğrulaması başarılı!",
+      verify_proj_pass_toast: "Çoklu dosya derleme ve çıktı doğrulaması başarılı!",
+      verify_proj_enter: "Doğrulamak için önce proje dosyaları yükleyin.",
+      ex_load_fail: "Örnek yüklenemedi",
+      ex_load_err: "Örnek yüklenirken hata oluştu",
+      proj_load_fail: "Proje örneği yüklenemedi",
+      proj_load_err: "Proje örneği yüklenirken hata oluştu",
+      file_loaded: "{name} yüklendi",
+      files_loaded: "{count} dosya yüklendi",
+      no_cpp_files: "Desteklenen .h/.hpp/.cpp dosyası bulunamadı",
+      copied_code: "Çevrilen kod panoya kopyalandı",
+      copied_ir: "IR çıktısı panoya kopyalandı",
+      batch_err: "Toplu çeviri hatası",
+      batch_done: "Toplu işlem tamamlandı: {passed}/{total} başarılı",
+      batch_conn_err: "Toplu işlem sırasında bağlantı hatası",
+      pill_verified: "DOĞRULANDI ✓",
+      pill_transpiled: "ÇEVRİLDİ ✓",
+      pill_error: "HATA ✕",
+      remove_file: "Dosyayı Kaldır",
+      chip_modules: "Modüller",
+      chip_guards: "Header Guard",
+      chip_fdecl: "Forward Decl",
+      chip_cycles: "Döngüsel Bağ",
+      cycles_resolved: "{count} çözüldü",
+      items_files: "{count} dosya",
+      prompt_new_file: "Yeni dosya adı (.h, .hpp veya .cpp):",
+      zip_transpile_first: "İndirmek için önce projeyi çevirin",
+      zip_create_fail: "ZIP oluşturulamadı",
+      zip_dl_fail: "ZIP indirilemedi",
+      zip_dl_ok: "Rust projesi ZIP olarak indirildi",
+      zip_dl_err: "ZIP indirme sırasında hata oluştu",
+    },
+  };
+
   const state = {
+    uiLang: localStorage.getItem("oxide_ui_lang") === "tr" ? "tr" : "en",
     mode: "single",
     from: "cpp",
     to: "rust",
@@ -103,6 +351,67 @@
   const batchTbody = document.getElementById("batch-tbody");
   const toastContainer = document.getElementById("toast-container");
 
+  function t(key, vars = {}) {
+    const dict = I18N[state.uiLang] || I18N.en;
+    let str = dict[key] ?? I18N.en[key] ?? key;
+    for (const [k, v] of Object.entries(vars)) {
+      str = str.replaceAll(`{${k}}`, String(v));
+    }
+    return str;
+  }
+
+  function applyUiLanguage(lang) {
+    state.uiLang = lang === "tr" ? "tr" : "en";
+    localStorage.setItem("oxide_ui_lang", state.uiLang);
+    document.documentElement.lang = state.uiLang;
+
+    document.querySelectorAll(".ui-lang-btn").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.uiLang === state.uiLang);
+    });
+
+    document.querySelectorAll("[data-i18n]").forEach((el) => {
+      el.textContent = t(el.dataset.i18n);
+    });
+    document.querySelectorAll("[data-i18n-title]").forEach((el) => {
+      el.title = t(el.dataset.i18nTitle);
+    });
+    document.querySelectorAll("[data-i18n-placeholder]").forEach((el) => {
+      el.placeholder = t(el.dataset.i18nPlaceholder);
+    });
+    document.querySelectorAll("[data-i18n-aria]").forEach((el) => {
+      el.setAttribute("aria-label", t(el.dataset.i18nAria));
+    });
+
+    const cppGrp = exampleSelect.querySelector('optgroup[data-group="cpp"]');
+    const rsGrp = exampleSelect.querySelector('optgroup[data-group="rust"]');
+    if (cppGrp) cppGrp.label = t("cpp_examples_group");
+    if (rsGrp) rsGrp.label = t("rs_examples_group");
+
+    Array.from(projectExampleSelect.options).forEach((opt) => {
+      if (opt.dataset.projName) {
+        opt.textContent = `${opt.dataset.projName} (${t("multi_file_tag")})`;
+      }
+    });
+
+    syncLangUI();
+    renderTarget(state.lastResultCode);
+    if (state.mode === "project") {
+      renderProjectFileList();
+      renderProjectAnalysis();
+      if (state.activeInputPath) {
+        srcPaneLabel.textContent = t("src_file_pane", { path: state.activeInputPath });
+      }
+      if (state.activeOutputPath) {
+        dstPaneLabel.textContent = t("dst_file_pane", { path: state.activeOutputPath });
+      }
+    }
+    moveNavIndicator(document.querySelector(".nav-tab.active"));
+  }
+
+  document.querySelectorAll(".ui-lang-btn").forEach((btn) => {
+    btn.addEventListener("click", () => applyUiLanguage(btn.dataset.uiLang));
+  });
+
   // --- Utilities ---
   function toast(msg, kind = "ok") {
     const el = document.createElement("div");
@@ -184,14 +493,14 @@
     const code = srcEditor.value;
     srcHighlightCode.innerHTML = highlightCode(code, state.from);
     const lines = updateGutter(srcGutter, code);
-    srcMeta.textContent = `${lines} satır · ${code.length} krk`;
+    srcMeta.textContent = t("meta_lines_chars", { lines, chars: code.length });
   }
 
   function renderTarget(code) {
     state.lastResultCode = code;
     dstHighlightCode.innerHTML = highlightCode(code, state.to);
     const lines = updateGutter(dstGutter, code);
-    dstMeta.textContent = `${lines} satır · ${code.length} krk`;
+    dstMeta.textContent = t("meta_lines_chars", { lines, chars: code.length });
   }
 
   function syncLangUI() {
@@ -203,9 +512,9 @@
 
     srcDot.className = `dot ${state.from}`;
     dstDot.className = `dot ${state.to}`;
-    srcPaneLabel.textContent = `Kaynak Kod (${isCpp ? "C++" : "Rust"})`;
-    dstPaneLabel.textContent = `Çevrilen Kod (${state.to === "cpp" ? "C++20" : "Rust"})`;
-    irLangChip.textContent = `Kaynak: ${isCpp ? "C++" : "Rust"}`;
+    srcPaneLabel.textContent = t("src_pane", { lang: isCpp ? "C++" : "Rust" });
+    dstPaneLabel.textContent = t("dst_pane", { lang: state.to === "cpp" ? "C++20" : "Rust" });
+    irLangChip.textContent = t("ir_source", { lang: isCpp ? "C++" : "Rust" });
     renderSource();
   }
 
@@ -264,7 +573,7 @@
     const code = srcEditor.value;
     if (!code.trim()) {
       renderTarget("");
-      transpileStatus.textContent = "Hazır";
+      transpileStatus.textContent = t("status_ready");
       transpileStatus.classList.remove("err");
       return;
     }
@@ -284,15 +593,15 @@
         statCodegen.textContent = `${data.stats.codegen_us} µs`;
         statTotal.textContent = `${data.stats.total_us} µs`;
         statItems.textContent = `${data.stats.ir_items}`;
-        transpileStatus.textContent = "Çeviri başarılı";
+        transpileStatus.textContent = t("status_ok");
         transpileStatus.classList.remove("err");
       } else {
-        transpileStatus.textContent = data.error || "Çeviri hatası";
+        transpileStatus.textContent = data.error || t("status_err");
         transpileStatus.classList.add("err");
       }
     } catch (e) {
       if (e.name !== "AbortError") {
-        transpileStatus.textContent = "Sunucu bağlantı hatası";
+        transpileStatus.textContent = t("status_conn_err");
         transpileStatus.classList.add("err");
       }
     }
@@ -304,13 +613,13 @@
     }
     const code = srcEditor.value;
     if (!code.trim()) {
-      toast("Doğrulamak için önce kod girin.", "err");
+      toast(t("verify_enter_code"), "err");
       return;
     }
     verifyDrawer.classList.remove("hidden");
     verifyProgress.classList.add("loading");
     verifyStatusPill.className = "status-pill";
-    verifyStatusPill.textContent = "DERLENİYOR...";
+    verifyStatusPill.textContent = t("verify_compiling");
     verifyTimes.textContent = "";
     stdoutGrid.classList.add("hidden");
     verifyErrorBox.classList.add("hidden");
@@ -323,33 +632,36 @@
 
       if (!data.ok) {
         verifyStatusPill.className = "status-pill fail";
-        verifyStatusPill.textContent = "HATA ✕";
-        verifyErrorBox.textContent = data.error || "Bilinmeyen hata";
+        verifyStatusPill.textContent = t("verify_err_pill");
+        verifyErrorBox.textContent = data.error || t("verify_unknown_err");
         verifyErrorBox.classList.remove("hidden");
         return;
       }
 
       renderTarget(data.transpiled_code);
       const v = data.verify;
-      verifyTimes.textContent = `Orijinal: ${v.orig_compile_ms}ms · Hedef: ${v.target_compile_ms}ms`;
+      verifyTimes.textContent = t("verify_times_single", {
+        orig: v.orig_compile_ms,
+        target: v.target_compile_ms,
+      });
       if (v.success) {
         verifyStatusPill.className = "status-pill pass";
-        verifyStatusPill.textContent = "DOĞRULANDI ✓";
-        origStdout.textContent = v.orig_stdout || "(boş çıktı)";
-        targetStdout.textContent = v.target_stdout || "(boş çıktı)";
+        verifyStatusPill.textContent = t("verify_pass_pill");
+        origStdout.textContent = v.orig_stdout || t("verify_empty_out");
+        targetStdout.textContent = v.target_stdout || t("verify_empty_out");
         stdoutGrid.classList.remove("hidden");
-        toast("Derleme ve çıktı doğrulaması başarılı!");
+        toast(t("verify_pass_toast"));
       } else {
         verifyStatusPill.className = "status-pill fail";
-        verifyStatusPill.textContent = "DOĞRULAMA BAŞARISIZ ✕";
-        verifyErrorBox.textContent = v.error || "Çıktı uyuşmazlığı";
+        verifyStatusPill.textContent = t("verify_fail_pill");
+        verifyErrorBox.textContent = v.error || t("verify_mismatch");
         verifyErrorBox.classList.remove("hidden");
       }
     } catch (e) {
       verifyProgress.classList.remove("loading");
       verifyBtn.disabled = false;
       verifyStatusPill.className = "status-pill fail";
-      verifyStatusPill.textContent = "BAĞLANTI HATASI";
+      verifyStatusPill.textContent = t("verify_conn_pill");
       verifyErrorBox.textContent = String(e);
       verifyErrorBox.classList.remove("hidden");
     }
@@ -358,14 +670,14 @@
   async function runDumpIr() {
     const code = srcEditor.value;
     if (!code.trim()) {
-      irOutput.textContent = "IR incelemek için Dönüştürücü sekmesine kod girin.";
+      irOutput.textContent = t("ir_empty");
       return;
     }
     try {
       const data = await apiPost("/api/dump-ir", { code, from: state.from });
-      irOutput.textContent = data.ok ? data.ir : `Hata: ${data.error}`;
+      irOutput.textContent = data.ok ? data.ir : `${t("ir_err")}: ${data.error}`;
     } catch (e) {
-      irOutput.textContent = `Bağlantı hatası: ${e}`;
+      irOutput.textContent = `${t("ir_conn_err")}: ${e}`;
     }
   }
 
@@ -377,9 +689,11 @@
       state.examples = data.examples || [];
 
       const cppGroup = document.createElement("optgroup");
-      cppGroup.label = "C++ → Rust Örnekleri";
+      cppGroup.dataset.group = "cpp";
+      cppGroup.label = t("cpp_examples_group");
       const rsGroup = document.createElement("optgroup");
-      rsGroup.label = "Rust → C++20 Örnekleri";
+      rsGroup.dataset.group = "rust";
+      rsGroup.label = t("rs_examples_group");
 
       for (const ex of state.examples) {
         const opt = document.createElement("option");
@@ -404,7 +718,7 @@
       const res = await fetch(`/api/example?path=${encodeURIComponent(path)}`);
       const data = await res.json();
       if (!data.ok) {
-        toast(data.error || "Örnek yüklenemedi", "err");
+        toast(data.error || t("ex_load_fail"), "err");
         return;
       }
       state.from = data.from;
@@ -415,7 +729,7 @@
       verifyDrawer.classList.add("hidden");
       await runTranspile();
     } catch (e) {
-      toast("Örnek yüklenirken hata oluştu", "err");
+      toast(t("ex_load_err"), "err");
     }
   }
 
@@ -502,7 +816,7 @@
     srcEditor.value = text;
     syncLangUI();
     runTranspile();
-    toast(`${file.name} yüklendi`);
+    toast(t("file_loaded", { name: file.name }));
   }
 
   // Drag & Drop (supports single file, multi-file, and directories)
@@ -619,7 +933,7 @@
   copyBtn.addEventListener("click", async () => {
     if (!state.lastResultCode) return;
     await copyTextSafe(state.lastResultCode);
-    toast("Çevrilen kod panoya kopyalandı");
+    toast(t("copied_code"));
   });
 
   downloadBtn.addEventListener("click", () => {
@@ -642,7 +956,7 @@
   refreshIrBtn.addEventListener("click", runDumpIr);
   copyIrBtn.addEventListener("click", async () => {
     await copyTextSafe(irOutput.textContent);
-    toast("IR çıktısı panoya kopyalandı");
+    toast(t("copied_ir"));
   });
 
   // --- Batch View ---
@@ -656,7 +970,7 @@
 
   runBatchBtn.addEventListener("click", async () => {
     runBatchBtn.disabled = true;
-    runBatchBtn.textContent = "Çalıştırılıyor...";
+    runBatchBtn.textContent = t("btn_running");
     try {
       const data = await apiPost("/api/batch", {
         input_dir: batchIn.value.trim(),
@@ -665,10 +979,10 @@
         verify: batchVerify.checked,
       });
       runBatchBtn.disabled = false;
-      runBatchBtn.textContent = "Toplu Çalıştır";
+      runBatchBtn.textContent = t("btn_run_batch");
 
       if (!data.ok) {
-        toast(data.error || "Toplu çeviri hatası", "err");
+        toast(data.error || t("batch_err"), "err");
         return;
       }
 
@@ -683,7 +997,7 @@
         const tr = document.createElement("tr");
         tr.className = "clickable";
         const pillClass = r.ok ? "pass" : "fail";
-        const pillText = r.ok ? (r.verified ? "DOĞRULANDI ✓" : "ÇEVRİLDİ ✓") : "HATA ✕";
+        const pillText = r.ok ? (r.verified ? t("pill_verified") : t("pill_transpiled")) : t("pill_error");
         const compileStr = r.verified
           ? `${r.orig_compile_ms}ms / ${r.target_compile_ms}ms`
           : "—";
@@ -701,11 +1015,11 @@
         });
         batchTbody.appendChild(tr);
       }
-      toast(`Toplu işlem tamamlandı: ${data.passed}/${data.total} başarılı`);
+      toast(t("batch_done", { passed: data.passed, total: data.total }));
     } catch (e) {
       runBatchBtn.disabled = false;
-      runBatchBtn.textContent = "Toplu Çalıştır";
-      toast("Toplu işlem sırasında bağlantı hatası", "err");
+      runBatchBtn.textContent = t("btn_run_batch");
+      toast(t("batch_conn_err"), "err");
     }
   });
 
@@ -750,7 +1064,7 @@
   function loadProjectFiles(files, name = "cpp_project") {
     const filtered = files.filter((f) => isSupportedCppPath(f.path));
     if (filtered.length === 0) {
-      toast("Desteklenen .h/.hpp/.cpp dosyası bulunamadı", "err");
+      toast(t("no_cpp_files"), "err");
       return;
     }
     state.projectName = name;
@@ -774,14 +1088,16 @@
     renderProjectFileList();
     selectInputFile(state.activeInputPath);
     runProjectTranspile();
-    toast(`${state.projectFiles.length} dosya yüklendi`);
+    toast(t("files_loaded", { count: state.projectFiles.length }));
   }
 
   function selectInputFile(path) {
     state.activeInputPath = path;
     const f = state.projectFiles.find((x) => x.path === path);
     srcEditor.value = f ? f.content : "";
-    srcPaneLabel.textContent = f ? `Kaynak: ${f.path}` : "Kaynak Kod (C++)";
+    srcPaneLabel.textContent = f
+      ? t("src_file_pane", { path: f.path })
+      : t("src_pane", { lang: "C++" });
     renderSource();
     renderProjectFileList();
   }
@@ -798,7 +1114,7 @@
       row.innerHTML = `
         <span class="file-badge ${badgeClass}">${badgeLabel}</span>
         <span class="file-name" title="${escapeHtml(f.path)}">${escapeHtml(f.path)}</span>
-        <button class="file-del-btn" title="Dosyayı Kaldır">&times;</button>
+        <button class="file-del-btn" title="${escapeHtml(t("remove_file"))}">&times;</button>
       `;
       row.addEventListener("click", (ev) => {
         if (ev.target.classList.contains("file-del-btn")) return;
@@ -822,7 +1138,9 @@
   function selectOutputFile(path) {
     state.activeOutputPath = path;
     const f = state.projectOutputFiles.find((x) => x.path === path);
-    dstPaneLabel.textContent = f ? `Çıktı: ${f.path}` : "Çevrilen Kod (Rust)";
+    dstPaneLabel.textContent = f
+      ? t("dst_file_pane", { path: f.path })
+      : t("dst_pane", { lang: "Rust" });
     renderTarget(f ? f.content : "");
     renderProjectOutputTabs();
   }
@@ -850,10 +1168,10 @@
     const fdeclCount = (a.forward_decls || []).length;
     const modCount = (a.modules || []).length;
     projectAnalysisBar.innerHTML = `
-      <div class="analysis-chip"><span>Modüller</span><strong>${modCount}</strong></div>
-      <div class="analysis-chip"><span>Header Guard</span><strong>${guardCount}</strong></div>
-      <div class="analysis-chip"><span>Forward Decl</span><strong>${fdeclCount}</strong></div>
-      <div class="analysis-chip ${cycCount > 0 ? "ok" : ""}"><span>Döngüsel Bağ</span><strong>${cycCount > 0 ? `${cycCount} çözüldü` : "0"}</strong></div>
+      <div class="analysis-chip"><span>${escapeHtml(t("chip_modules"))}</span><strong>${modCount}</strong></div>
+      <div class="analysis-chip"><span>${escapeHtml(t("chip_guards"))}</span><strong>${guardCount}</strong></div>
+      <div class="analysis-chip"><span>${escapeHtml(t("chip_fdecl"))}</span><strong>${fdeclCount}</strong></div>
+      <div class="analysis-chip ${cycCount > 0 ? "ok" : ""}"><span>${escapeHtml(t("chip_cycles"))}</span><strong>${cycCount > 0 ? escapeHtml(t("cycles_resolved", { count: cycCount })) : "0"}</strong></div>
     `;
   }
 
@@ -866,7 +1184,8 @@
       for (const p of state.projectExamples) {
         const opt = document.createElement("option");
         opt.value = p.path;
-        opt.textContent = `${p.name} (Çoklu Dosya)`;
+        opt.dataset.projName = p.name;
+        opt.textContent = `${p.name} (${t("multi_file_tag")})`;
         projectExampleSelect.appendChild(opt);
       }
     } catch (_) {}
@@ -878,13 +1197,13 @@
       const res = await fetch(`/api/project-example?path=${encodeURIComponent(path)}`);
       const data = await res.json();
       if (!data.ok) {
-        toast(data.error || "Proje örneği yüklenemedi", "err");
+        toast(data.error || t("proj_load_fail"), "err");
         return;
       }
       projectExampleSelect.value = path;
       loadProjectFiles(data.files || [], data.name || "cpp_project");
     } catch (_) {
-      toast("Proje örneği yüklenirken hata oluştu", "err");
+      toast(t("proj_load_err"), "err");
     }
   }
 
@@ -894,7 +1213,7 @@
       state.activeOutputPath = null;
       renderProjectOutputTabs();
       renderTarget("");
-      transpileStatus.textContent = "Hazır";
+      transpileStatus.textContent = t("status_ready");
       return;
     }
     if (state.abortCtrl) state.abortCtrl.abort();
@@ -925,16 +1244,16 @@
         statPass.textContent = "—";
         statCodegen.textContent = "—";
         statTotal.textContent = `${data.total_us} µs`;
-        statItems.textContent = `${state.projectOutputFiles.length} dosya`;
-        transpileStatus.textContent = "Proje çevirisi başarılı";
+        statItems.textContent = t("items_files", { count: state.projectOutputFiles.length });
+        transpileStatus.textContent = t("status_proj_ok");
         transpileStatus.classList.remove("err");
       } else {
-        transpileStatus.textContent = data.error || "Proje çeviri hatası";
+        transpileStatus.textContent = data.error || t("status_proj_err");
         transpileStatus.classList.add("err");
       }
     } catch (e) {
       if (e.name !== "AbortError") {
-        transpileStatus.textContent = "Sunucu bağlantı hatası";
+        transpileStatus.textContent = t("status_conn_err");
         transpileStatus.classList.add("err");
       }
     }
@@ -942,13 +1261,13 @@
 
   async function runProjectVerify() {
     if (state.projectFiles.length === 0) {
-      toast("Doğrulamak için önce proje dosyaları yükleyin.", "err");
+      toast(t("verify_proj_enter"), "err");
       return;
     }
     verifyDrawer.classList.remove("hidden");
     verifyProgress.classList.add("loading");
     verifyStatusPill.className = "status-pill";
-    verifyStatusPill.textContent = "PROJE DERLENİYOR...";
+    verifyStatusPill.textContent = t("verify_proj_compiling");
     verifyTimes.textContent = "";
     stdoutGrid.classList.add("hidden");
     verifyErrorBox.classList.add("hidden");
@@ -964,8 +1283,8 @@
 
       if (!data.ok) {
         verifyStatusPill.className = "status-pill fail";
-        verifyStatusPill.textContent = "HATA ✕";
-        verifyErrorBox.textContent = data.error || "Bilinmeyen hata";
+        verifyStatusPill.textContent = t("verify_err_pill");
+        verifyErrorBox.textContent = data.error || t("verify_unknown_err");
         verifyErrorBox.classList.remove("hidden");
         return;
       }
@@ -977,25 +1296,28 @@
       if (state.activeOutputPath) selectOutputFile(state.activeOutputPath);
 
       const v = data.verify;
-      verifyTimes.textContent = `C++20: ${v.orig_compile_ms}ms · Rust Crate: ${v.target_compile_ms}ms`;
+      verifyTimes.textContent = t("verify_times_proj", {
+        orig: v.orig_compile_ms,
+        target: v.target_compile_ms,
+      });
       if (v.success) {
         verifyStatusPill.className = "status-pill pass";
-        verifyStatusPill.textContent = "DOĞRULANDI ✓";
-        origStdout.textContent = v.orig_stdout || "(boş çıktı)";
-        targetStdout.textContent = v.target_stdout || "(boş çıktı)";
+        verifyStatusPill.textContent = t("verify_pass_pill");
+        origStdout.textContent = v.orig_stdout || t("verify_empty_out");
+        targetStdout.textContent = v.target_stdout || t("verify_empty_out");
         stdoutGrid.classList.remove("hidden");
-        toast("Çoklu dosya derleme ve çıktı doğrulaması başarılı!");
+        toast(t("verify_proj_pass_toast"));
       } else {
         verifyStatusPill.className = "status-pill fail";
-        verifyStatusPill.textContent = "DOĞRULAMA BAŞARISIZ ✕";
-        verifyErrorBox.textContent = v.error || "Çıktı uyuşmazlığı";
+        verifyStatusPill.textContent = t("verify_fail_pill");
+        verifyErrorBox.textContent = v.error || t("verify_mismatch");
         verifyErrorBox.classList.remove("hidden");
       }
     } catch (e) {
       verifyProgress.classList.remove("loading");
       verifyBtn.disabled = false;
       verifyStatusPill.className = "status-pill fail";
-      verifyStatusPill.textContent = "BAĞLANTI HATASI";
+      verifyStatusPill.textContent = t("verify_conn_pill");
       verifyErrorBox.textContent = String(e);
       verifyErrorBox.classList.remove("hidden");
     }
@@ -1028,7 +1350,7 @@
   });
 
   addProjectFileBtn.addEventListener("click", () => {
-    const name = window.prompt("Yeni dosya adı (.h, .hpp veya .cpp):", "helper.h");
+    const name = window.prompt(t("prompt_new_file"), "helper.h");
     if (!name || !name.trim()) return;
     const clean = name.trim().replace(/^\/+/, "");
     if (state.projectFiles.some((f) => f.path === clean)) {
@@ -1042,7 +1364,7 @@
 
   downloadZipBtn.addEventListener("click", async () => {
     if (state.projectOutputFiles.length === 0) {
-      toast("İndirmek için önce projeyi çevirin", "err");
+      toast(t("zip_transpile_first"), "err");
       return;
     }
     const nativeSaveBin =
@@ -1060,7 +1382,7 @@
         if (data.ok) {
           nativeSaveBin.postMessage({ filename: data.filename, base64: data.base64 });
         } else {
-          toast(data.error || "ZIP oluşturulamadı", "err");
+          toast(data.error || t("zip_create_fail"), "err");
         }
         return;
       }
@@ -1074,7 +1396,7 @@
         }),
       });
       if (!res.ok) {
-        toast("ZIP indirilemedi", "err");
+        toast(t("zip_dl_fail"), "err");
         return;
       }
       const blob = await res.blob();
@@ -1083,15 +1405,14 @@
       a.download = `${state.projectName || "oxide_project"}.zip`;
       a.click();
       URL.revokeObjectURL(a.href);
-      toast("Rust projesi ZIP olarak indirildi");
+      toast(t("zip_dl_ok"));
     } catch (_) {
-      toast("ZIP indirme sırasında hata oluştu", "err");
+      toast(t("zip_dl_err"), "err");
     }
   });
 
   // Init
-  moveNavIndicator(document.querySelector(".nav-tab.active"));
-  syncLangUI();
+  applyUiLanguage(state.uiLang);
   loadExamples();
   loadProjectExamples();
 })();

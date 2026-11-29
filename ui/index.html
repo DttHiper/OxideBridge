@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="tr" data-theme="dark">
+<html lang="en" data-theme="dark">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -18,30 +18,34 @@
         </div>
         <div class="brand-text">
           <h1>OxideBridge</h1>
-          <span class="brand-sub">C++ ↔ Rust Stüdyo</span>
+          <span class="brand-sub" data-i18n="brand_sub">C++ ↔ Rust Studio</span>
         </div>
       </div>
 
-      <nav class="nav-tabs" role="tablist" aria-label="Görünümler">
+      <nav class="nav-tabs" role="tablist" aria-label="Views" data-i18n-aria="aria_views">
         <div class="nav-indicator" id="nav-indicator"></div>
-        <button class="nav-tab active" data-view="transpiler" role="tab" aria-selected="true">
-          Dönüştürücü
+        <button class="nav-tab active" data-view="transpiler" role="tab" aria-selected="true" data-i18n="nav_transpiler">
+          Transpiler
         </button>
-        <button class="nav-tab" data-view="ir" role="tab" aria-selected="false">
-          IR İnceleyici
+        <button class="nav-tab" data-view="ir" role="tab" aria-selected="false" data-i18n="nav_ir">
+          IR Inspector
         </button>
-        <button class="nav-tab" data-view="batch" role="tab" aria-selected="false">
-          Toplu Çeviri
+        <button class="nav-tab" data-view="batch" role="tab" aria-selected="false" data-i18n="nav_batch">
+          Batch
         </button>
       </nav>
 
       <div class="topbar-actions">
-        <label class="toggle-pill" title="Yazarken anlık çevir (120ms debounce)">
+        <label class="toggle-pill" title="Transpile live while typing (120ms debounce)" data-i18n-title="live_title">
           <input type="checkbox" id="live-mode-toggle" checked />
           <span class="toggle-track"><span class="toggle-thumb"></span></span>
-          <span class="toggle-label">Canlı Çeviri</span>
+          <span class="toggle-label" data-i18n="live_label">Live</span>
         </label>
-        <button class="icon-btn" id="theme-toggle" title="Tema Değiştir (Koyu / Açık)" aria-label="Tema Değiştir">
+        <div class="ui-lang-switch" role="group" aria-label="UI Language" data-i18n-aria="aria_ui_lang">
+          <button class="ui-lang-btn active" data-ui-lang="en" type="button" title="English">EN</button>
+          <button class="ui-lang-btn" data-ui-lang="tr" type="button" title="Türkçe">TR</button>
+        </div>
+        <button class="icon-btn" id="theme-toggle" title="Toggle Theme (Dark / Light)" data-i18n-title="theme_title" aria-label="Toggle Theme" data-i18n-aria="theme_aria">
           <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <circle cx="12" cy="12" r="4"></circle>
             <path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32l1.41-1.41"></path>
@@ -59,15 +63,15 @@
       <section class="view active" id="view-transpiler">
         <div class="toolbar">
           <div class="toolbar-left">
-            <div class="mode-switch" role="group" aria-label="Çalışma Modu">
-              <button class="mode-btn active" data-mode="single" id="mode-single-btn">Tek Dosya</button>
-              <button class="mode-btn" data-mode="project" id="mode-project-btn">Çoklu Dosya</button>
+            <div class="mode-switch" role="group" aria-label="Mode" data-i18n-aria="aria_mode">
+              <button class="mode-btn active" data-mode="single" id="mode-single-btn" data-i18n="mode_single">Single File</button>
+              <button class="mode-btn" data-mode="project" id="mode-project-btn" data-i18n="mode_project">Multi-File</button>
             </div>
 
             <div class="single-only-controls" id="single-controls">
               <div class="lang-switch">
                 <span class="lang-badge cpp" id="from-badge">C++</span>
-                <button class="swap-btn" id="swap-lang-btn" title="Dilleri Değiştir" aria-label="Dilleri Değiştir">
+                <button class="swap-btn" id="swap-lang-btn" title="Swap Languages" data-i18n-title="swap_title" aria-label="Swap Languages" data-i18n-aria="swap_title">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                     <path d="M7 16V4m0 0L3 8m4-4l4 4M17 8v12m0 0l4-4m-4 4l-4-4"></path>
                   </svg>
@@ -76,13 +80,13 @@
               </div>
 
               <div class="select-wrap">
-                <select id="example-select" aria-label="Örnek Kod Seç">
-                  <option value="">Örnek yükle...</option>
+                <select id="example-select" aria-label="Select Example" data-i18n-aria="aria_example">
+                  <option value="" data-i18n="example_placeholder">Load example...</option>
                 </select>
               </div>
 
               <label class="btn btn-ghost" for="file-upload">
-                <span>Dosya Aç</span>
+                <span data-i18n="open_file">Open File</span>
                 <input type="file" id="file-upload" accept=".cpp,.cc,.cxx,.hpp,.h,.rs" hidden />
               </label>
             </div>
@@ -95,31 +99,31 @@
               </div>
 
               <div class="select-wrap">
-                <select id="project-example-select" aria-label="Proje Örneği Seç">
-                  <option value="">Proje örneği...</option>
+                <select id="project-example-select" aria-label="Select Project Example" data-i18n-aria="aria_proj_example">
+                  <option value="" data-i18n="proj_example_placeholder">Project example...</option>
                 </select>
               </div>
 
               <label class="btn btn-ghost" for="multi-file-upload">
-                <span>Dosyalar Seç</span>
+                <span data-i18n="select_files">Select Files</span>
                 <input type="file" id="multi-file-upload" multiple accept=".h,.hpp,.hh,.hxx,.cpp,.cc,.cxx,.c" hidden />
               </label>
 
               <label class="btn btn-ghost" for="folder-upload">
-                <span>Klasör Seç</span>
+                <span data-i18n="select_folder">Select Folder</span>
                 <input type="file" id="folder-upload" webkitdirectory directory multiple hidden />
               </label>
 
-              <button class="btn btn-ghost" id="add-project-file-btn">+ Yeni Dosya</button>
+              <button class="btn btn-ghost" id="add-project-file-btn" data-i18n="new_file">+ New File</button>
             </div>
           </div>
 
           <div class="toolbar-right">
             <button class="btn btn-secondary" id="transpile-btn" title="Ctrl/Cmd + Enter">
-              <span>Çevir</span>
+              <span data-i18n="btn_transpile">Transpile</span>
             </button>
-            <button class="btn btn-primary" id="verify-btn" title="Derle ve Çıktıları Karşılaştır (Ctrl/Cmd + Shift + Enter)">
-              <span>Derle &amp; Doğrula</span>
+            <button class="btn btn-primary" id="verify-btn" title="Compile &amp; Compare Outputs (Ctrl/Cmd + Shift + Enter)" data-i18n-title="verify_title">
+              <span data-i18n="btn_verify">Compile &amp; Verify</span>
             </button>
           </div>
         </div>
@@ -127,7 +131,7 @@
         <!-- Split Code Panes -->
         <div class="editor-grid" id="drop-zone">
           <div class="drop-overlay" id="drop-overlay">
-            <div class="drop-box">.cpp / .h / .rs dosyalarını veya proje klasörünü buraya bırakın</div>
+            <div class="drop-box" data-i18n="drop_hint">Drop .cpp / .h / .rs files or a project folder here</div>
           </div>
 
           <!-- Source Pane -->
@@ -135,17 +139,17 @@
             <div class="pane-header">
               <div class="pane-title">
                 <span class="dot cpp" id="src-dot"></span>
-                <span id="src-pane-label">Kaynak Kod (C++)</span>
+                <span id="src-pane-label">Source Code (C++)</span>
               </div>
               <div class="pane-actions">
-                <span class="meta-chip" id="src-meta">0 satır</span>
-                <button class="btn-mini" id="clear-btn">Temizle</button>
+                <span class="meta-chip" id="src-meta">0 lines</span>
+                <button class="btn-mini" id="clear-btn" data-i18n="btn_clear">Clear</button>
               </div>
             </div>
             <div class="source-body">
-              <aside class="file-sidebar hidden" id="file-sidebar" aria-label="Proje Dosyaları">
+              <aside class="file-sidebar hidden" id="file-sidebar" aria-label="Project Files" data-i18n-aria="project_files">
                 <div class="file-sidebar-header">
-                  <span>Proje Dosyaları</span>
+                  <span data-i18n="project_files">Project Files</span>
                   <span class="meta-chip" id="project-file-count">0</span>
                 </div>
                 <div class="file-list" id="project-file-list"></div>
@@ -163,7 +167,8 @@
                     autocomplete="off"
                     autocorrect="off"
                     autocapitalize="off"
-                    placeholder="C++ veya Rust kodunuzu buraya yazın veya sürükleyip bırakın..."
+                    placeholder="Write or drag &amp; drop your C++ or Rust code here..."
+                    data-i18n-placeholder="editor_placeholder"
                   ></textarea>
                 </div>
               </div>
@@ -175,16 +180,16 @@
             <div class="pane-header">
               <div class="pane-title">
                 <span class="dot rust" id="dst-dot"></span>
-                <span id="dst-pane-label">Çevrilen Kod (Rust)</span>
+                <span id="dst-pane-label">Transpiled Code (Rust)</span>
               </div>
               <div class="pane-actions">
-                <span class="meta-chip" id="dst-meta">0 satır</span>
-                <button class="btn-mini" id="copy-btn">Kopyala</button>
-                <button class="btn-mini" id="download-btn">İndir</button>
-                <button class="btn-mini btn-accent hidden" id="download-zip-btn">ZIP İndir</button>
+                <span class="meta-chip" id="dst-meta">0 lines</span>
+                <button class="btn-mini" id="copy-btn" data-i18n="btn_copy">Copy</button>
+                <button class="btn-mini" id="download-btn" data-i18n="btn_download">Download</button>
+                <button class="btn-mini btn-accent hidden" id="download-zip-btn" data-i18n="btn_download_zip">Download ZIP</button>
               </div>
             </div>
-            <div class="output-tabs hidden" id="output-tabs" role="tablist" aria-label="Üretilen Modül Dosyaları"></div>
+            <div class="output-tabs hidden" id="output-tabs" role="tablist" aria-label="Generated Module Files" data-i18n-aria="aria_output_tabs"></div>
             <div class="code-container">
               <div class="gutter" id="dst-gutter" aria-hidden="true">1</div>
               <div class="code-stack readonly">
@@ -199,19 +204,19 @@
           <div class="verify-progress" id="verify-progress"></div>
           <div class="verify-header">
             <div class="verify-status-group">
-              <span class="status-pill" id="verify-status-pill">BEKLENİYOR</span>
+              <span class="status-pill" id="verify-status-pill">PENDING</span>
               <span class="verify-times" id="verify-times"></span>
             </div>
-            <button class="btn-mini" id="close-verify-btn">Kapat</button>
+            <button class="btn-mini" id="close-verify-btn" data-i18n="btn_close">Close</button>
           </div>
           <div class="verify-body" id="verify-body">
             <div class="stdout-grid" id="stdout-grid">
               <div class="stdout-card">
-                <div class="stdout-label">Orijinal Çıktı (stdout)</div>
+                <div class="stdout-label" data-i18n="orig_stdout_label">Original Output (stdout)</div>
                 <pre id="orig-stdout"></pre>
               </div>
               <div class="stdout-card">
-                <div class="stdout-label">Çevrilen Çıktı (stdout)</div>
+                <div class="stdout-label" data-i18n="target_stdout_label">Transpiled Output (stdout)</div>
                 <pre id="target-stdout"></pre>
               </div>
             </div>
@@ -222,13 +227,13 @@
         <!-- Telemetry Strip -->
         <footer class="telemetry-bar">
           <div class="telemetry-items">
-            <div class="tel-item"><span>Parse</span><strong id="stat-parse">—</strong></div>
-            <div class="tel-item"><span>Analiz</span><strong id="stat-pass">—</strong></div>
-            <div class="tel-item"><span>Kod Üretimi</span><strong id="stat-codegen">—</strong></div>
-            <div class="tel-item accent"><span>Toplam</span><strong id="stat-total">—</strong></div>
-            <div class="tel-item"><span>IR Öğe</span><strong id="stat-items">—</strong></div>
+            <div class="tel-item"><span data-i18n="stat_parse">Parse</span><strong id="stat-parse">—</strong></div>
+            <div class="tel-item"><span data-i18n="stat_pass">Passes</span><strong id="stat-pass">—</strong></div>
+            <div class="tel-item"><span data-i18n="stat_codegen">Codegen</span><strong id="stat-codegen">—</strong></div>
+            <div class="tel-item accent"><span data-i18n="stat_total">Total</span><strong id="stat-total">—</strong></div>
+            <div class="tel-item"><span data-i18n="stat_items">IR Items</span><strong id="stat-items">—</strong></div>
           </div>
-          <div class="tel-status" id="transpile-status">Hazır</div>
+          <div class="tel-status" id="transpile-status" data-i18n="status_ready">Ready</div>
         </footer>
       </section>
 
@@ -236,16 +241,16 @@
       <section class="view" id="view-ir">
         <div class="toolbar">
           <div class="toolbar-left">
-            <h2 class="view-title">Ara Temsil (IR) Ağacı</h2>
-            <span class="meta-chip" id="ir-lang-chip">Kaynak: C++</span>
+            <h2 class="view-title" data-i18n="ir_title">Intermediate Representation (IR) Tree</h2>
+            <span class="meta-chip" id="ir-lang-chip">Source: C++</span>
           </div>
           <div class="toolbar-right">
-            <button class="btn btn-secondary" id="refresh-ir-btn">Yenile</button>
-            <button class="btn btn-ghost" id="copy-ir-btn">IR Kopyala</button>
+            <button class="btn btn-secondary" id="refresh-ir-btn" data-i18n="btn_refresh">Refresh</button>
+            <button class="btn btn-ghost" id="copy-ir-btn" data-i18n="btn_copy_ir">Copy IR</button>
           </div>
         </div>
         <div class="ir-panel">
-          <pre id="ir-output">IR görüntülemek için Dönüştürücü sekmesine kod girin...</pre>
+          <pre id="ir-output" data-i18n="ir_empty">Enter code in the Transpiler tab to inspect IR...</pre>
         </div>
       </section>
 
@@ -253,7 +258,7 @@
       <section class="view" id="view-batch">
         <div class="batch-controls">
           <div class="batch-presets">
-            <span class="preset-label">Hızlı Şablonlar:</span>
+            <span class="preset-label" data-i18n="batch_presets">Quick Presets:</span>
             <button class="btn btn-ghost preset-btn" data-in="examples/rust_to_cpp" data-out="generated/cpp" data-to="cpp">
               examples/rust_to_cpp → C++20
             </button>
@@ -263,15 +268,15 @@
           </div>
           <div class="batch-form">
             <label class="field">
-              <span>Girdi Klasörü</span>
+              <span data-i18n="batch_in_label">Input Directory</span>
               <input type="text" id="batch-in" value="examples/rust_to_cpp" />
             </label>
             <label class="field">
-              <span>Çıktı Klasörü</span>
+              <span data-i18n="batch_out_label">Output Directory</span>
               <input type="text" id="batch-out" value="generated/cpp" />
             </label>
             <label class="field small">
-              <span>Hedef Dil</span>
+              <span data-i18n="batch_to_label">Target Language</span>
               <select id="batch-to">
                 <option value="cpp">C++20</option>
                 <option value="rust">Rust</option>
@@ -279,31 +284,31 @@
             </label>
             <label class="checkbox-field">
               <input type="checkbox" id="batch-verify" checked />
-              <span>Derle &amp; Doğrula</span>
+              <span data-i18n="btn_verify">Compile &amp; Verify</span>
             </label>
-            <button class="btn btn-primary" id="run-batch-btn">Toplu Çalıştır</button>
+            <button class="btn btn-primary" id="run-batch-btn" data-i18n="btn_run_batch">Run Batch</button>
           </div>
         </div>
 
         <div class="kpi-row hidden" id="batch-kpis">
-          <div class="kpi-card"><span>Toplam Dosya</span><strong id="kpi-total">0</strong></div>
-          <div class="kpi-card success"><span>Başarılı</span><strong id="kpi-passed">0</strong></div>
-          <div class="kpi-card"><span>Ort. Çeviri</span><strong id="kpi-avg">0 µs</strong></div>
+          <div class="kpi-card"><span data-i18n="kpi_total">Total Files</span><strong id="kpi-total">0</strong></div>
+          <div class="kpi-card success"><span data-i18n="kpi_passed">Passed</span><strong id="kpi-passed">0</strong></div>
+          <div class="kpi-card"><span data-i18n="kpi_avg">Avg. Transpile</span><strong id="kpi-avg">0 µs</strong></div>
         </div>
 
         <div class="batch-table-wrap">
           <table class="batch-table">
             <thead>
               <tr>
-                <th>Dosya</th>
-                <th>Çıktı</th>
-                <th>Durum</th>
-                <th>Çeviri Süresi</th>
-                <th>Derleme (Orijinal / Hedef)</th>
+                <th data-i18n="th_file">File</th>
+                <th data-i18n="th_output">Output</th>
+                <th data-i18n="th_status">Status</th>
+                <th data-i18n="th_time">Transpile Time</th>
+                <th data-i18n="th_compile">Compile (Original / Target)</th>
               </tr>
             </thead>
             <tbody id="batch-tbody">
-              <tr><td colspan="5" class="empty-row">Toplu çeviri çalıştırmak için yukarıdaki butona tıklayın.</td></tr>
+              <tr><td colspan="5" class="empty-row" data-i18n="batch_empty">Click the button above to run a batch transpilation.</td></tr>
             </tbody>
           </table>
         </div>
