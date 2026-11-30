@@ -27,9 +27,8 @@ Tek dosya **C++ ↔ Rust** çevirisinin yanı sıra **çift yönlü çoklu dosya
 - **Kalite Puanlama, Quick-Fix ve Biçimlendirme**:
   - **Güvenlik ve Modernlik Analizörü**: `A+`–`D` kalite puanının yanında gereksiz `.clone()`, ham işaretçi döngüleri ve `unsafe` blokları için tek tıkla uygulanabilir **Quick-Fix** önerileri sunar.
   - **Kod Biçimlendirme**: Sistemde mevcutsa `rustfmt` ve `clang-format` ile tek tıkla veya otomatik biçimlendirme yapar.
-- **Etkileşimli Stüdyo ve IDE Eklentisi**:
+- **Etkileşimli Stüdyo**:
   - **Çift Panelli Stüdyo**: Canlı Mod, Tek/Çoklu Dosya modu, **Satır Eşleme (Source Map)** ile çift yönlü vurgulama (`Kaynak ↔ Hedef ↔ IR İnceleyici`), saf SVG **Etkileşimli Bağımlılık Grafiği** (döngüsel bağımlılık vurgulu), **Ayarlar Arası Diff** görünümü, Koyu/Açık tema, **İngilizce / Türkçe** arayüz ve GitHub Releases güncelleyici.
-  - **VS Code / Antigravity Eklentisi (`extensions/vscode/`)**: Seçili kodu veya aktif dosyayı `oxide-bridge transpile -` ile yan sekmede dönüştürür.
 
 ---
 
@@ -169,7 +168,6 @@ OxideBridge/
 ├── .github/workflows/          # Release iş akışı (macOS & Windows)
 ├── src/                        # Dönüştürücü motoru, IR, geçişler, config, diff, ffi, sourcemap, analizör, sunucu, doğrulayıcı
 ├── ui/                         # Gömülü web arayüzü (EN / TR)
-├── extensions/vscode/          # Hafif VS Code / Antigravity eklentisi
 ├── packaging/                  # Homebrew, Scoop ve Winget manifestleri
 ├── desktop/
 │   ├── macos/                  # macOS WKWebView uygulaması ve DMG betikleri

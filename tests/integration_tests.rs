@@ -1844,11 +1844,9 @@ fn test_phase4_cli_pipe_and_packaging_assets() {
     let ffi_stdout = String::from_utf8_lossy(&ffi_out.stdout);
     assert!(ffi_stdout.contains("extern \"C\""), "ffi_stdout: {}", ffi_stdout);
 
-    // 3. Packaging & VS Code extension assets exist and are non-empty
+    // 3. Packaging assets exist and are non-empty
     let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
     for rel in [
-        "extensions/vscode/package.json",
-        "extensions/vscode/extension.js",
         "packaging/homebrew/oxidebridge.rb",
         "packaging/scoop/oxidebridge.json",
         "packaging/winget/OxideBridge.OxideBridge.yaml",

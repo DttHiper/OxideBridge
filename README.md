@@ -27,9 +27,8 @@ In addition to single-file **C++ ↔ Rust** transpilation, it supports **bidirec
 - **Code Quality Scoring, Quick-Fix & Formatting**:
   - **Safety & Modernity Analyzer**: Computes an `A+`–`D` quality grade with actionable **Quick-Fix** suggestions (`rule_id`, line, EN/TR message, one-click **Apply Fix** in the UI) for redundant `.clone()`, raw pointer loops, and `unsafe` blocks.
   - **Code Formatting**: Integrates with `rustfmt` and `clang-format` (manual or auto-format on transpile).
-- **Interactive Studio UI & IDE Extension**:
+- **Interactive Studio UI**:
   - **Dual-Pane Studio**: Live Mode, Single/Multi-File modes, **Source Map** bidirectional cross-highlighting (`Source ↔ Target ↔ IR Inspector`), pure-SVG **Interactive Dependency Graph** (highlighting resolved circular dependencies), **Settings Diff** side-by-side comparison, Dark/Light themes, **English / Turkish** UI, and built-in GitHub Releases updater.
-  - **VS Code / Antigravity Extension (`extensions/vscode/`)**: Transpile the active file or selection in-place via `oxide-bridge transpile -`.
 
 ---
 
@@ -169,7 +168,6 @@ OxideBridge/
 ├── .github/workflows/          # Release workflow (macOS & Windows)
 ├── src/                        # Transpiler engine, IR, passes, config, diff, ffi, sourcemap, analyzer, server, verifier
 ├── ui/                         # Embedded web studio UI (EN / TR)
-├── extensions/vscode/          # Lightweight VS Code / Antigravity extension
 ├── packaging/                  # Homebrew, Scoop, and Winget manifests
 ├── desktop/
 │   ├── macos/                  # macOS WKWebView app & DMG scripts
