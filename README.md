@@ -162,7 +162,7 @@ cat examples/cpp_to_rust/01_basics_and_math.cpp | ./target/release/oxide-bridge 
 
 ```text
 OxideBridge/
-├── Cargo.toml                  # Crate & binary definitions (v1.3.0)
+├── Cargo.toml                  # Crate & binary definitions (v1.3.4)
 ├── build.rs                    # Windows icon & version resource embedding
 ├── Makefile                    # Build, test, UI, and packaging targets
 ├── .github/workflows/          # Release workflow (macOS & Windows)
