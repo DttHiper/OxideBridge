@@ -8,6 +8,7 @@ pub mod json;
 pub mod passes;
 pub mod project;
 pub mod server;
+pub mod updater;
 pub mod verifier;
 pub mod zip;
 

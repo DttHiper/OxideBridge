@@ -92,7 +92,7 @@
         </label>
         <div class="settings-divider"></div>
         <div class="update-row">
-          <span class="meta-chip" id="app-version-chip">v1.1.0</span>
+          <span class="meta-chip" id="app-version-chip">v1.2.0</span>
           <button class="btn btn-secondary btn-sm" id="check-update-btn" data-i18n="btn_check_update">Check for Updates</button>
         </div>
         <div class="update-status hidden" id="update-status"></div>
@@ -375,6 +375,56 @@
         </div>
       </section>
     </main>
+  </div>
+
+  <div class="modal-backdrop hidden" id="update-modal-backdrop" role="presentation">
+    <div class="update-modal" id="update-modal" role="dialog" aria-modal="true" aria-labelledby="update-modal-title">
+      <div class="update-modal-accent"></div>
+      <div class="update-modal-header">
+        <div class="update-header-left">
+          <div class="update-icon-badge" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M12 3v12m0 0l-4-4m4 4l4-4"></path>
+              <path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"></path>
+            </svg>
+          </div>
+          <div>
+            <h2 id="update-modal-title" data-i18n="update_modal_title">Update Available</h2>
+            <div class="update-version-row">
+              <span class="meta-chip" id="update-ver-current">v1.2.0</span>
+              <span class="update-ver-arrow">→</span>
+              <span class="update-ver-pill" id="update-ver-latest">v1.3.0</span>
+              <span class="meta-chip" id="update-meta-chip"></span>
+            </div>
+          </div>
+        </div>
+        <button class="icon-btn update-close-btn" id="update-modal-close" type="button" aria-label="Close" data-i18n-aria="btn_close">&times;</button>
+      </div>
+      <div class="update-modal-body">
+        <div class="update-notes-header">
+          <span id="update-notes-heading">What's New</span>
+          <button class="update-gh-link" id="update-github-link" type="button" data-i18n="update_view_github">View on GitHub</button>
+        </div>
+        <div class="update-notes-content" id="update-notes-content"></div>
+        <div class="update-progress-wrap hidden" id="update-progress-wrap">
+          <div class="update-progress-top">
+            <span id="update-progress-label"></span>
+            <span class="meta-chip" id="update-progress-pct">0%</span>
+          </div>
+          <div class="update-progress-track">
+            <div class="update-progress-bar" id="update-progress-bar"></div>
+          </div>
+        </div>
+        <div class="update-error-box hidden" id="update-error-box"></div>
+      </div>
+      <div class="update-modal-footer">
+        <button class="btn btn-ghost" id="update-skip-btn" type="button" data-i18n="update_btn_skip">Skip This Version</button>
+        <div class="update-footer-right">
+          <button class="btn btn-secondary" id="update-later-btn" type="button" data-i18n="update_btn_later">Remind Me Later</button>
+          <button class="btn btn-primary" id="update-install-btn" type="button" data-i18n="update_btn_install">Install Update</button>
+        </div>
+      </div>
+    </div>
   </div>
 
   <div class="toast-container" id="toast-container" aria-live="polite"></div>

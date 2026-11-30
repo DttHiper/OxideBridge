@@ -32,6 +32,13 @@ impl JsonValue {
         }
     }
 
+    pub fn get_number(&self, key: &str) -> Option<f64> {
+        match self.get(key) {
+            Some(JsonValue::Number(n)) => Some(*n),
+            _ => None,
+        }
+    }
+
     pub fn get_obj(&self, key: &str) -> Option<&[(String, JsonValue)]> {
         match self.get(key) {
             Some(JsonValue::Object(entries)) => Some(entries.as_slice()),

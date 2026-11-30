@@ -95,6 +95,7 @@ extern uint16_t oxide_bridge_start_embedded_server(const char *resource_dir);
     [config.userContentController addScriptMessageHandler:self name:@"saveBinaryFile"];
     [config.userContentController addScriptMessageHandler:self name:@"pickFolder"];
     [config.userContentController addScriptMessageHandler:self name:@"openUrl"];
+    [config.userContentController addScriptMessageHandler:self name:@"quitApp"];
 
     self.webView = [[WKWebView alloc] initWithFrame:[[self.window contentView] bounds] configuration:config];
     [self.webView setAutoresizingMask:(NSViewWidthSizable | NSViewHeightSizable)];
@@ -193,6 +194,10 @@ extern uint16_t oxide_bridge_start_embedded_server(const char *resource_dir);
                 [[NSWorkspace sharedWorkspace] openURL:url];
             }
         }
+    } else if ([message.name isEqualToString:@"quitApp"]) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [NSApp terminate:nil];
+        });
     }
 }
 

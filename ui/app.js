@@ -145,6 +145,25 @@
       update_avail: "New version available: {latest} (current v{current})",
       update_err: "Could not check updates: {err}",
       update_open_btn: "Open Release Page",
+      update_offline: "Offline — update check skipped.",
+      update_modal_title: "New Update Available",
+      update_notes_heading: "What's New in {version}",
+      update_notes_empty: "Bug fixes, performance improvements, and stability updates.",
+      update_view_github: "View on GitHub",
+      update_btn_skip: "Skip This Version",
+      update_btn_later: "Remind Me Later",
+      update_btn_install: "Install Update",
+      update_btn_install_now: "Install & Restart",
+      update_btn_retry: "Retry Install",
+      update_btn_open_release: "Download from GitHub",
+      update_stage_starting: "Preparing update...",
+      update_stage_downloading: "Downloading update package...",
+      update_stage_extracting: "Extracting update package...",
+      update_stage_installing: "Installing update...",
+      update_stage_restarting: "Update installed! Restarting OxideBridge...",
+      update_stage_opened_installer: "Installer opened. Follow the window to finish updating.",
+      update_install_err: "Update failed: {err}",
+      update_skipped_toast: "Skipped {version}. You will be notified on the next release.",
       bench_compile: "Compile Time",
       bench_runtime: "Execution Time",
       bench_size: "Binary Size",
@@ -298,6 +317,25 @@
       update_avail: "Yeni sürüm mevcut: {latest} (mevcut v{current})",
       update_err: "Güncelleme kontrol edilemedi: {err}",
       update_open_btn: "Sürüm Sayfasını Aç",
+      update_offline: "Çevrimdışı — güncelleme kontrolü atlandı.",
+      update_modal_title: "Yeni Güncelleme Mevcut",
+      update_notes_heading: "{version} Sürümündeki Yenilikler",
+      update_notes_empty: "Hata düzeltmeleri, performans iyileştirmeleri ve kararlılık güncellemeleri.",
+      update_view_github: "GitHub'da Gör",
+      update_btn_skip: "Bu Sürümü Atla",
+      update_btn_later: "Sonra Hatırlat",
+      update_btn_install: "Güncellemeyi Kur",
+      update_btn_install_now: "Kur ve Yeniden Başlat",
+      update_btn_retry: "Tekrar Dene",
+      update_btn_open_release: "GitHub'dan İndir",
+      update_stage_starting: "Güncelleme hazırlanıyor...",
+      update_stage_downloading: "Güncelleme paketi indiriliyor...",
+      update_stage_extracting: "Güncelleme paketi açılıyor...",
+      update_stage_installing: "Güncelleme kuruluyor...",
+      update_stage_restarting: "Güncelleme kuruldu! OxideBridge yeniden başlatılıyor...",
+      update_stage_opened_installer: "Kurulum paketi açıldı. Güncellemeyi tamamlamak için pencereyi izleyin.",
+      update_install_err: "Güncelleme başarısız: {err}",
+      update_skipped_toast: "{version} sürümü atlandı. Bir sonraki sürümde tekrar bilgilendirileceksiniz.",
       bench_compile: "Derleme Süresi",
       bench_runtime: "Çalışma Süresi",
       bench_size: "Binary Boyutu",
@@ -338,6 +376,9 @@
     strictSafe: localStorage.getItem("oxide_strict_safe") === "true",
     preserveComments: localStorage.getItem("oxide_preserve_comments") !== "false",
     lastQuality: null,
+    pendingUpdate: null,
+    updateInstalling: false,
+    updatePollTimer: null,
   };
 
   // DOM refs
@@ -355,6 +396,23 @@
   const appVersionChip = document.getElementById("app-version-chip");
   const checkUpdateBtn = document.getElementById("check-update-btn");
   const updateStatus = document.getElementById("update-status");
+  const updateModalBackdrop = document.getElementById("update-modal-backdrop");
+  const updateModal = document.getElementById("update-modal");
+  const updateModalClose = document.getElementById("update-modal-close");
+  const updateVerCurrent = document.getElementById("update-ver-current");
+  const updateVerLatest = document.getElementById("update-ver-latest");
+  const updateMetaChip = document.getElementById("update-meta-chip");
+  const updateNotesHeading = document.getElementById("update-notes-heading");
+  const updateGithubLink = document.getElementById("update-github-link");
+  const updateNotesContent = document.getElementById("update-notes-content");
+  const updateProgressWrap = document.getElementById("update-progress-wrap");
+  const updateProgressLabel = document.getElementById("update-progress-label");
+  const updateProgressPct = document.getElementById("update-progress-pct");
+  const updateProgressBar = document.getElementById("update-progress-bar");
+  const updateErrorBox = document.getElementById("update-error-box");
+  const updateSkipBtn = document.getElementById("update-skip-btn");
+  const updateLaterBtn = document.getElementById("update-later-btn");
+  const updateInstallBtn = document.getElementById("update-install-btn");
   const liveToggle = document.getElementById("live-mode-toggle");
 
   const modeSingleBtn = document.getElementById("mode-single-btn");
@@ -492,6 +550,9 @@
     syncProjectLangUI();
     renderQualityBadge(state.lastQuality);
     renderTarget(state.lastResultCode);
+    if (state.pendingUpdate) {
+      refreshUpdateModalText();
+    }
     if (state.mode === "project") {
       renderProjectFileList();
       renderProjectAnalysis();
@@ -710,32 +771,342 @@
     }
   }
 
-  checkUpdateBtn.addEventListener("click", async () => {
-    updateStatus.classList.remove("hidden");
-    updateStatus.textContent = t("update_checking");
+  const SKIPPED_UPDATE_KEY = "oxide_skipped_version";
+
+  function normalizeVersionTag(v) {
+    return String(v || "").trim().replace(/^v/i, "");
+  }
+
+  function formatInlineMarkdown(escapedText) {
+    return escapedText
+      .replace(/\[([^\]]+)\]\((https:\/\/[^)\s]+)\)/g, (_, label, url) => {
+        return `<a href="${url}" data-ext-url="${url}">${label}</a>`;
+      })
+      .replace(/`([^`]+)`/g, "<code>$1</code>")
+      .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+  }
+
+  function renderReleaseNotes(markdown) {
+    const raw = String(markdown || "").trim();
+    if (!raw) {
+      return `<p>${escapeHtml(t("update_notes_empty"))}</p>`;
+    }
+    const lines = raw.replace(/\r\n/g, "\n").split("\n");
+    const html = [];
+    let listType = null;
+
+    const closeList = () => {
+      if (listType) {
+        html.push(listType === "ol" ? "</ol>" : "</ul>");
+        listType = null;
+      }
+    };
+
+    for (const line of lines) {
+      const trimmed = line.trim();
+      if (!trimmed) {
+        closeList();
+        continue;
+      }
+      const headingMatch = trimmed.match(/^(#{1,4})\s+(.+)$/);
+      if (headingMatch) {
+        closeList();
+        const tag = headingMatch[1].length <= 2 ? "h3" : "h4";
+        html.push(`<${tag}>${formatInlineMarkdown(escapeHtml(headingMatch[2]))}</${tag}>`);
+        continue;
+      }
+      const ulMatch = trimmed.match(/^[-*+]\s+(.+)$/);
+      if (ulMatch) {
+        if (listType !== "ul") {
+          closeList();
+          listType = "ul";
+          html.push("<ul>");
+        }
+        html.push(`<li>${formatInlineMarkdown(escapeHtml(ulMatch[1]))}</li>`);
+        continue;
+      }
+      const olMatch = trimmed.match(/^\d+\.\s+(.+)$/);
+      if (olMatch) {
+        if (listType !== "ol") {
+          closeList();
+          listType = "ol";
+          html.push("<ol>");
+        }
+        html.push(`<li>${formatInlineMarkdown(escapeHtml(olMatch[1]))}</li>`);
+        continue;
+      }
+      closeList();
+      html.push(`<p>${formatInlineMarkdown(escapeHtml(trimmed))}</p>`);
+    }
+    closeList();
+    return html.join("");
+  }
+
+  function refreshUpdateModalText() {
+    const info = state.pendingUpdate;
+    if (!info) return;
+    const latestTag = info.latest.startsWith("v") ? info.latest : `v${info.latest}`;
+    const currentTag = info.current.startsWith("v") ? info.current : `v${info.current}`;
+    updateVerCurrent.textContent = currentTag;
+    updateVerLatest.textContent = latestTag;
+
+    const metaParts = [];
+    if (info.asset_size > 0) metaParts.push(formatBytes(info.asset_size));
+    if (info.published_at) metaParts.push(info.published_at.slice(0, 10));
+    updateMetaChip.textContent = metaParts.join(" · ");
+    updateMetaChip.classList.toggle("hidden", metaParts.length === 0);
+
+    updateNotesHeading.textContent = t("update_notes_heading", { version: latestTag });
+    updateNotesContent.innerHTML = renderReleaseNotes(info.notes);
+    updateNotesContent.querySelectorAll("a[data-ext-url]").forEach((a) => {
+      a.addEventListener("click", (ev) => {
+        ev.preventDefault();
+        openExternalUrl(a.dataset.extUrl);
+      });
+    });
+
+    if (!state.updateInstalling) {
+      if (info.can_direct_install) {
+        updateInstallBtn.textContent =
+          info.install_mode === "replace_app" ? t("update_btn_install_now") : t("update_btn_install");
+      } else {
+        updateInstallBtn.textContent = t("update_btn_open_release");
+      }
+    }
+  }
+
+  function setUpdateButtonsDisabled(disabled) {
+    updateSkipBtn.disabled = disabled;
+    updateLaterBtn.disabled = disabled;
+    updateInstallBtn.disabled = disabled;
+    updateModalClose.disabled = disabled;
+  }
+
+  function openUpdateModal(info) {
+    state.pendingUpdate = info;
+    state.updateInstalling = false;
+    if (state.updatePollTimer) {
+      clearInterval(state.updatePollTimer);
+      state.updatePollTimer = null;
+    }
+    updateProgressWrap.classList.add("hidden");
+    updateProgressBar.style.width = "0%";
+    updateProgressBar.classList.remove("indeterminate");
+    updateErrorBox.classList.add("hidden");
+    updateErrorBox.textContent = "";
+    setUpdateButtonsDisabled(false);
+    refreshUpdateModalText();
+    updateModalBackdrop.classList.remove("hidden");
+  }
+
+  function closeUpdateModal() {
+    if (state.updateInstalling) return;
+    if (state.updatePollTimer) {
+      clearInterval(state.updatePollTimer);
+      state.updatePollTimer = null;
+    }
+    updateModalBackdrop.classList.add("hidden");
+  }
+
+  function requestNativeQuit() {
+    const nativeQuit = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.quitApp;
+    if (nativeQuit) {
+      nativeQuit.postMessage({});
+      return;
+    }
+    try {
+      window.close();
+    } catch (_) {}
+  }
+
+  function updateProgressUI(status) {
+    const st = status.state || "idle";
+    const pct = Math.max(0, Math.min(100, Number(status.progress || 0)));
+    updateProgressWrap.classList.remove("hidden");
+
+    if (st === "downloading") {
+      const hasTotal = Number(status.total_bytes || 0) > 0;
+      updateProgressBar.classList.toggle("indeterminate", !hasTotal);
+      updateProgressBar.style.width = hasTotal ? `${pct}%` : "42%";
+      updateProgressPct.textContent = hasTotal
+        ? `${pct}% (${formatBytes(status.downloaded_bytes)} / ${formatBytes(status.total_bytes)})`
+        : formatBytes(status.downloaded_bytes || 0);
+      updateProgressLabel.textContent = t("update_stage_downloading");
+    } else if (st === "extracting") {
+      updateProgressBar.classList.remove("indeterminate");
+      updateProgressBar.style.width = `${Math.max(92, pct)}%`;
+      updateProgressPct.textContent = `${Math.max(92, pct)}%`;
+      updateProgressLabel.textContent = t("update_stage_extracting");
+    } else if (st === "installing") {
+      updateProgressBar.classList.remove("indeterminate");
+      updateProgressBar.style.width = `${Math.max(96, pct)}%`;
+      updateProgressPct.textContent = `${Math.max(96, pct)}%`;
+      updateProgressLabel.textContent = t("update_stage_installing");
+    } else if (st === "restarting") {
+      updateProgressBar.classList.remove("indeterminate");
+      updateProgressBar.style.width = "100%";
+      updateProgressPct.textContent = "100%";
+      updateProgressLabel.textContent = t("update_stage_restarting");
+    } else if (st === "opened_installer") {
+      updateProgressBar.classList.remove("indeterminate");
+      updateProgressBar.style.width = "100%";
+      updateProgressPct.textContent = "100%";
+      updateProgressLabel.textContent = t("update_stage_opened_installer");
+    }
+  }
+
+  async function startUpdateInstall() {
+    const info = state.pendingUpdate;
+    if (!info || state.updateInstalling) return;
+    if (!info.can_direct_install || !info.download_url || !info.asset_name) {
+      openExternalUrl(info.url);
+      return;
+    }
+
+    state.updateInstalling = true;
+    setUpdateButtonsDisabled(true);
+    updateErrorBox.classList.add("hidden");
+    updateProgressWrap.classList.remove("hidden");
+    updateProgressBar.classList.add("indeterminate");
+    updateProgressPct.textContent = "0%";
+    updateProgressLabel.textContent = t("update_stage_starting");
+
+    try {
+      const startRes = await apiPost("/api/install-update", {
+        download_url: info.download_url,
+        asset_name: info.asset_name,
+        version: info.latest,
+        asset_size: info.asset_size || 0,
+      });
+      if (!startRes.ok) {
+        throw new Error(startRes.error || "Failed to start update");
+      }
+      updateProgressUI(startRes);
+
+      if (state.updatePollTimer) clearInterval(state.updatePollTimer);
+      state.updatePollTimer = setInterval(async () => {
+        try {
+          const res = await fetch("/api/update-status");
+          const st = await res.json();
+          if (!st || !st.ok) return;
+          updateProgressUI(st);
+          if (st.state === "restarting") {
+            clearInterval(state.updatePollTimer);
+            state.updatePollTimer = null;
+            localStorage.removeItem(SKIPPED_UPDATE_KEY);
+            setTimeout(requestNativeQuit, 350);
+          } else if (st.state === "opened_installer") {
+            clearInterval(state.updatePollTimer);
+            state.updatePollTimer = null;
+            state.updateInstalling = false;
+            updateModalClose.disabled = false;
+            updateLaterBtn.disabled = false;
+          } else if (st.state === "error") {
+            clearInterval(state.updatePollTimer);
+            state.updatePollTimer = null;
+            state.updateInstalling = false;
+            updateProgressWrap.classList.add("hidden");
+            updateErrorBox.textContent = t("update_install_err", { err: st.error || "unknown" });
+            updateErrorBox.classList.remove("hidden");
+            setUpdateButtonsDisabled(false);
+            updateInstallBtn.textContent = t("update_btn_retry");
+          }
+        } catch (_) {}
+      }, 250);
+    } catch (e) {
+      state.updateInstalling = false;
+      updateProgressWrap.classList.add("hidden");
+      updateErrorBox.textContent = t("update_install_err", { err: e.message || String(e) });
+      updateErrorBox.classList.remove("hidden");
+      setUpdateButtonsDisabled(false);
+      updateInstallBtn.textContent = t("update_btn_retry");
+    }
+  }
+
+  async function checkForUpdates({ silent = false } = {}) {
+    if (typeof navigator !== "undefined" && navigator.onLine === false) {
+      if (!silent) {
+        updateStatus.classList.remove("hidden");
+        updateStatus.textContent = t("update_offline");
+      }
+      return;
+    }
+
+    if (!silent) {
+      updateStatus.classList.remove("hidden");
+      updateStatus.textContent = t("update_checking");
+    }
+
     try {
       const res = await fetch("/api/check-update");
       const data = await res.json();
       if (!data.ok) {
-        updateStatus.textContent = t("update_err", { err: data.error || "network" });
+        if (!silent) {
+          updateStatus.textContent = data.offline
+            ? t("update_offline")
+            : t("update_err", { err: data.error || "network" });
+        }
         return;
       }
+
       if (data.update_available) {
-        updateStatus.innerHTML = "";
-        const msg = document.createElement("div");
-        msg.textContent = t("update_avail", { latest: data.latest, current: data.current });
-        const btn = document.createElement("button");
-        btn.className = "update-link-btn";
-        btn.textContent = t("update_open_btn");
-        btn.addEventListener("click", () => openExternalUrl(data.url));
-        updateStatus.appendChild(msg);
-        updateStatus.appendChild(btn);
-      } else {
+        const skipped = localStorage.getItem(SKIPPED_UPDATE_KEY);
+        const latestNorm = normalizeVersionTag(data.latest);
+        if (!silent) {
+          updateStatus.innerHTML = "";
+          const msg = document.createElement("div");
+          msg.textContent = t("update_avail", { latest: data.latest, current: data.current });
+          const btn = document.createElement("button");
+          btn.className = "update-link-btn";
+          btn.textContent = t("update_btn_install");
+          btn.addEventListener("click", () => {
+            settingsDrawer.classList.add("hidden");
+            openUpdateModal(data);
+          });
+          updateStatus.appendChild(msg);
+          updateStatus.appendChild(btn);
+        }
+        if (!silent || skipped !== latestNorm) {
+          settingsDrawer.classList.add("hidden");
+          openUpdateModal(data);
+        }
+      } else if (!silent) {
         updateStatus.textContent = t("update_latest", { version: data.current });
       }
     } catch (e) {
-      updateStatus.textContent = t("update_err", { err: String(e) });
+      if (!silent) {
+        updateStatus.textContent = t("update_err", { err: String(e) });
+      }
     }
+  }
+
+  updateModalClose.addEventListener("click", closeUpdateModal);
+  updateLaterBtn.addEventListener("click", closeUpdateModal);
+  updateSkipBtn.addEventListener("click", () => {
+    if (state.updateInstalling || !state.pendingUpdate) return;
+    const norm = normalizeVersionTag(state.pendingUpdate.latest);
+    localStorage.setItem(SKIPPED_UPDATE_KEY, norm);
+    const verLabel = state.pendingUpdate.latest;
+    closeUpdateModal();
+    toast(t("update_skipped_toast", { version: verLabel }));
+  });
+  updateInstallBtn.addEventListener("click", startUpdateInstall);
+  updateGithubLink.addEventListener("click", () => {
+    if (state.pendingUpdate && state.pendingUpdate.url) {
+      openExternalUrl(state.pendingUpdate.url);
+    }
+  });
+  updateModalBackdrop.addEventListener("click", (e) => {
+    if (e.target === updateModalBackdrop) closeUpdateModal();
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && !updateModalBackdrop.classList.contains("hidden")) {
+      closeUpdateModal();
+    }
+  });
+
+  checkUpdateBtn.addEventListener("click", () => {
+    checkForUpdates({ silent: false });
   });
 
   // --- Quality Badge, Benchmarks & Error Jump ---
@@ -2038,4 +2409,7 @@
       if (d && d.version) appVersionChip.textContent = `v${d.version}`;
     })
     .catch(() => {});
+  setTimeout(() => {
+    checkForUpdates({ silent: true });
+  }, 800);
 })();

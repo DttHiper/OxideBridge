@@ -7,7 +7,8 @@ use crate::project::{
     dump_project_file_ir, dump_rust_project_file_ir, is_multifile_cpp_dir, is_multifile_rust_dir,
     transpile_cpp_project, transpile_rust_project, ProjectAnalysis, ProjectFile,
 };
-use crate::{dump_ir, transpile, transpile_with_options, verifier, zip};
+use crate::{dump_ir, transpile, transpile_with_options, updater, verifier, zip};
+pub use crate::updater::is_newer_semver;
 use std::ffi::CStr;
 use std::fs;
 use std::io::{Read, Write};
@@ -242,6 +243,8 @@ pub fn handle_request_bytes(raw: &[u8]) -> Vec<u8> {
             json_response(200, obj)
         }
         ("GET", "/api/check-update") => handle_check_update(),
+        ("POST", "/api/install-update") => handle_install_update(body),
+        ("GET", "/api/update-status") => handle_update_status(),
         ("GET", "/api/examples") => handle_list_examples(),
         ("GET", "/api/example") => handle_get_example(query),
         ("GET", "/api/project-examples") => handle_list_project_examples(),
@@ -505,94 +508,106 @@ fn handle_format(body: &[u8]) -> Vec<u8> {
     )
 }
 
-/// Compares semantic versions `current` and `latest`, returning `true` when `latest > current`.
-pub fn is_newer_semver(current: &str, latest: &str) -> bool {
-    let parse = |s: &str| -> Option<(u64, u64, u64)> {
-        let trimmed = s.trim().trim_start_matches('v').trim_start_matches('V');
-        let core = trimmed.split('-').next().unwrap_or(trimmed);
-        let mut parts = core.split('.');
-        let maj = parts.next()?.parse::<u64>().ok()?;
-        let min = parts.next().unwrap_or("0").parse::<u64>().ok()?;
-        let pat = parts.next().unwrap_or("0").parse::<u64>().ok()?;
-        Some((maj, min, pat))
-    };
-    match (parse(current), parse(latest)) {
-        (Some(c), Some(l)) => l > c,
-        _ => false,
-    }
-}
-
-fn fetch_latest_release_json() -> Result<String, String> {
-    #[cfg(not(windows))]
-    {
-        let url = "https://api.github.com/repos/DttHiper/OxideBridge/releases/latest";
-        let out = Command::new("curl")
-            .args([
-                "-fsSL",
-                "--max-time",
-                "6",
-                "-H",
-                "Accept: application/vnd.github+json",
-                "-H",
-                "User-Agent: OxideBridge-App",
-                url,
-            ])
-            .output()
-            .map_err(|e| format!("curl failed: {}", e))?;
-        if !out.status.success() {
-            return Err(format!(
-                "Update check failed: {}",
-                String::from_utf8_lossy(&out.stderr).trim()
-            ));
-        }
-        Ok(String::from_utf8_lossy(&out.stdout).into_owned())
-    }
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        let out = Command::new("powershell")
-            .creation_flags(CREATE_NO_WINDOW)
-            .args([
-                "-NoProfile",
-                "-Command",
-                "$ProgressPreference='SilentlyContinue'; (Invoke-WebRequest -UseBasicParsing -TimeoutSec 6 -Headers @{'User-Agent'='OxideBridge-App'} -Uri 'https://api.github.com/repos/DttHiper/OxideBridge/releases/latest').Content",
-            ])
-            .output()
-            .map_err(|e| format!("powershell failed: {}", e))?;
-        if !out.status.success() {
-            return Err("Update check failed".to_string());
-        }
-        Ok(String::from_utf8_lossy(&out.stdout).into_owned())
-    }
+fn update_status_to_json(snap: &updater::UpdateStatusSnapshot) -> JsonValue {
+    JsonValue::Object(vec![
+        ("ok".into(), JsonValue::Bool(true)),
+        ("state".into(), JsonValue::Str(snap.state.clone())),
+        ("progress".into(), JsonValue::Number(snap.progress as f64)),
+        (
+            "downloaded_bytes".into(),
+            JsonValue::Number(snap.downloaded_bytes as f64),
+        ),
+        (
+            "total_bytes".into(),
+            JsonValue::Number(snap.total_bytes as f64),
+        ),
+        ("version".into(), JsonValue::Str(snap.version.clone())),
+        ("message".into(), JsonValue::Str(snap.message.clone())),
+        (
+            "error".into(),
+            match &snap.error {
+                Some(e) => JsonValue::Str(e.clone()),
+                None => JsonValue::Null,
+            },
+        ),
+        (
+            "installer_path".into(),
+            match &snap.installer_path {
+                Some(p) => JsonValue::Str(p.clone()),
+                None => JsonValue::Null,
+            },
+        ),
+    ])
 }
 
 fn handle_check_update() -> Vec<u8> {
-    let fallback_url = "https://github.com/DttHiper/OxideBridge/releases";
-    match fetch_latest_release_json() {
-        Ok(raw) => match parse_json(&raw) {
-            Ok(json) => {
-                let latest = json.get_str("tag_name").unwrap_or(VERSION).to_string();
-                let html_url = json
-                    .get_str("html_url")
-                    .unwrap_or(fallback_url)
-                    .to_string();
-                let update_available = is_newer_semver(VERSION, &latest);
-                json_response(
-                    200,
-                    JsonValue::Object(vec![
-                        ("ok".into(), JsonValue::Bool(true)),
-                        ("current".into(), JsonValue::Str(VERSION.to_string())),
-                        ("latest".into(), JsonValue::Str(latest)),
-                        ("update_available".into(), JsonValue::Bool(update_available)),
-                        ("url".into(), JsonValue::Str(html_url)),
-                    ]),
-                )
-            }
-            Err(e) => json_response(200, err_json(format!("Invalid GitHub response: {}", e))),
-        },
-        Err(e) => json_response(200, err_json(e)),
+    match updater::check_latest_release(VERSION) {
+        Ok(info) => json_response(
+            200,
+            JsonValue::Object(vec![
+                ("ok".into(), JsonValue::Bool(true)),
+                ("current".into(), JsonValue::Str(info.current)),
+                ("latest".into(), JsonValue::Str(info.latest)),
+                ("update_available".into(), JsonValue::Bool(info.update_available)),
+                ("name".into(), JsonValue::Str(info.name)),
+                ("notes".into(), JsonValue::Str(info.notes)),
+                ("published_at".into(), JsonValue::Str(info.published_at)),
+                ("url".into(), JsonValue::Str(info.url)),
+                (
+                    "asset_name".into(),
+                    match info.asset_name {
+                        Some(n) => JsonValue::Str(n),
+                        None => JsonValue::Null,
+                    },
+                ),
+                (
+                    "download_url".into(),
+                    match info.download_url {
+                        Some(u) => JsonValue::Str(u),
+                        None => JsonValue::Null,
+                    },
+                ),
+                ("asset_size".into(), JsonValue::Number(info.asset_size as f64)),
+                (
+                    "can_direct_install".into(),
+                    JsonValue::Bool(info.can_direct_install),
+                ),
+                ("install_mode".into(), JsonValue::Str(info.install_mode)),
+            ]),
+        ),
+        Err(e) => json_response(
+            200,
+            JsonValue::Object(vec![
+                ("ok".into(), JsonValue::Bool(false)),
+                ("offline".into(), JsonValue::Bool(e.offline)),
+                ("error".into(), JsonValue::Str(e.message)),
+            ]),
+        ),
     }
+}
+
+fn handle_install_update(body: &[u8]) -> Vec<u8> {
+    let json = match parse_body_json(body) {
+        Ok(v) => v,
+        Err(resp) => return resp,
+    };
+    let download_url = json.get_str("download_url").unwrap_or("").to_string();
+    let asset_name = json.get_str("asset_name").unwrap_or("").to_string();
+    let version = json.get_str("version").unwrap_or("").to_string();
+    let expected_size = json
+        .get_number("asset_size")
+        .map(|n| if n.is_finite() && n > 0.0 { n as u64 } else { 0 })
+        .unwrap_or(0);
+
+    match updater::start_direct_install(download_url, asset_name, version, expected_size) {
+        Ok(snap) => json_response(200, update_status_to_json(&snap)),
+        Err(msg) => json_response(400, err_json(msg)),
+    }
+}
+
+fn handle_update_status() -> Vec<u8> {
+    let snap = updater::get_install_status();
+    json_response(200, update_status_to_json(&snap))
 }
 
 fn handle_dump_ir(body: &[u8]) -> Vec<u8> {

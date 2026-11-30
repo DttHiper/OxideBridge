@@ -151,6 +151,7 @@ fn test_ui_http_routes_end_to_end() {
     assert!(h.contains("200 OK"));
     let health = parse_json(&b).unwrap();
     assert_eq!(health.get_str("status"), Some("ok"));
+    assert_eq!(health.get_str("version"), Some("1.2.0"));
 
     let (h, b) = http_get("/api/examples");
     assert!(h.contains("200 OK"));
@@ -1309,9 +1310,125 @@ fn test_benchmark_metrics_and_semver_checker() {
 
     assert!(oxide_bridge::server::is_newer_semver("1.1.0", "v1.1.1"));
     assert!(oxide_bridge::server::is_newer_semver("1.1.0", "1.2.0"));
+    assert!(oxide_bridge::server::is_newer_semver("1.2.0", "v1.3.0"));
     assert!(oxide_bridge::server::is_newer_semver("1.1.0", "2.0.0"));
-    assert!(!oxide_bridge::server::is_newer_semver("1.1.0", "v1.1.0"));
-    assert!(!oxide_bridge::server::is_newer_semver("1.1.0", "v1.0.9"));
+    assert!(!oxide_bridge::server::is_newer_semver("1.2.0", "v1.2.0"));
+    assert!(!oxide_bridge::server::is_newer_semver("1.2.0", "v1.1.1"));
+}
+
+#[test]
+fn test_updater_release_parsing_and_security() {
+    use oxide_bridge::updater;
+
+    let sample_json = r###"{
+        "tag_name": "v1.3.0",
+        "name": "OxideBridge v1.3.0",
+        "published_at": "2026-12-01T10:00:00Z",
+        "html_url": "https://github.com/DttHiper/OxideBridge/releases/tag/v1.3.0",
+        "body": "## Yenilikler\n- Otomatik güncelleme desteği 🚀\n- Türkçe karakter testi: **ğüşıöç**\n- `oxide-bridge` performans artışı",
+        "assets": [
+            {
+                "name": "OxideBridge.dmg",
+                "size": 1852270,
+                "browser_download_url": "https://github.com/DttHiper/OxideBridge/releases/download/v1.3.0/OxideBridge.dmg"
+            },
+            {
+                "name": "OxideBridge-Windows-x64.zip",
+                "size": 2015366,
+                "browser_download_url": "https://github.com/DttHiper/OxideBridge/releases/download/v1.3.0/OxideBridge-Windows-x64.zip"
+            }
+        ]
+    }"###;
+
+    let mac_bundle = updater::parse_release_info(sample_json, "1.2.0", "macos", true).unwrap();
+    assert!(mac_bundle.update_available);
+    assert_eq!(mac_bundle.latest, "v1.3.0");
+    assert_eq!(mac_bundle.asset_name.as_deref(), Some("OxideBridge.dmg"));
+    assert_eq!(mac_bundle.asset_size, 1852270);
+    assert!(mac_bundle.can_direct_install);
+    assert_eq!(mac_bundle.install_mode, "replace_app");
+    assert!(mac_bundle.notes.contains("ğüşıöç"));
+
+    let mac_cli = updater::parse_release_info(sample_json, "1.2.0", "macos", false).unwrap();
+    assert_eq!(mac_cli.asset_name.as_deref(), Some("OxideBridge.dmg"));
+    assert!(mac_cli.can_direct_install);
+    assert_eq!(mac_cli.install_mode, "open_installer");
+
+    let win = updater::parse_release_info(sample_json, "1.2.0", "windows", false).unwrap();
+    assert_eq!(win.asset_name.as_deref(), Some("OxideBridge-Windows-x64.zip"));
+    assert_eq!(win.asset_size, 2015366);
+    assert!(win.can_direct_install);
+    assert_eq!(win.install_mode, "replace_app");
+
+    let linux = updater::parse_release_info(sample_json, "1.2.0", "linux", false).unwrap();
+    assert_eq!(linux.asset_name, None);
+    assert!(!linux.can_direct_install);
+    assert_eq!(linux.install_mode, "open_release_page");
+
+    let same_ver = updater::parse_release_info(sample_json, "1.3.0", "macos", true).unwrap();
+    assert!(!same_ver.update_available);
+
+    // URL & asset validation
+    assert!(updater::validate_download_url(
+        "https://github.com/DttHiper/OxideBridge/releases/download/v1.3.0/OxideBridge.dmg"
+    ));
+    assert!(!updater::validate_download_url("http://github.com/DttHiper/OxideBridge/releases/download/v1.3.0/OxideBridge.dmg"));
+    assert!(!updater::validate_download_url("https://evil.example.com/OxideBridge.dmg"));
+    assert!(!updater::validate_download_url(
+        "https://github.com/DttHiper/OxideBridge/releases/download/v1.3.0/OxideBridge.dmg;rm -rf /"
+    ));
+
+    assert!(updater::validate_asset_name("OxideBridge-Windows-x64.zip"));
+    assert!(!updater::validate_asset_name("../OxideBridge.dmg"));
+    assert!(!updater::validate_asset_name(".hidden.dmg"));
+    assert!(!updater::validate_asset_name("bad name.dmg"));
+
+    // Quoting helpers
+    assert_eq!(
+        updater::shell_single_quote("/Applications/My 'App'/OxideBridge.app"),
+        "'/Applications/My '\\''App'\\''/OxideBridge.app'"
+    );
+    assert_eq!(
+        updater::ps_single_quote(r"C:\Program Files\My 'App'\OxideBridge.exe"),
+        r"'C:\Program Files\My ''App''\OxideBridge.exe'"
+    );
+}
+
+#[test]
+fn test_updater_http_endpoints_and_ui_modal_markup() {
+    let (h, b) = http_get("/api/update-status");
+    assert!(h.contains("200 OK"));
+    let st = parse_json(&b).unwrap();
+    assert_eq!(st.get_bool("ok"), Some(true));
+    assert_eq!(st.get_str("state"), Some("idle"));
+
+    let bad_install = JsonValue::Object(vec![
+        ("download_url".into(), JsonValue::Str("https://evil.example.com/app.dmg".into())),
+        ("asset_name".into(), JsonValue::Str("app.dmg".into())),
+        ("version".into(), JsonValue::Str("v1.3.0".into())),
+    ])
+    .to_json_string();
+    let (h, b) = http_post("/api/install-update", &bad_install);
+    assert!(h.contains("400 Bad Request"));
+    let err_res = parse_json(&b).unwrap();
+    assert_eq!(err_res.get_bool("ok"), Some(false));
+
+    let (h, html) = http_get("/");
+    assert!(h.contains("200 OK"));
+    assert!(html.contains("v1.2.0"));
+    assert!(html.contains("update-modal-backdrop"));
+    assert!(html.contains("update-skip-btn"));
+    assert!(html.contains("update-later-btn"));
+    assert!(html.contains("update-install-btn"));
+
+    let (h, css) = http_get("/styles.css");
+    assert!(h.contains("200 OK"));
+    assert!(css.contains(".update-modal"));
+
+    let (h, js) = http_get("/app.js");
+    assert!(h.contains("200 OK"));
+    assert!(js.contains("oxide_skipped_version"));
+    assert!(js.contains("checkForUpdates"));
 }
 
 #[test]
