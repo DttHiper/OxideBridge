@@ -256,3 +256,54 @@ fn test_v1_4_explain_and_benchmark_http_api() {
     assert!(bench.get_number("cpp_bin_kb").unwrap_or(0.0) > 0.0);
     assert!(bench.get_number("rust_bin_kb").unwrap_or(0.0) > 0.0);
 }
+
+#[test]
+fn test_v1_4_1_sourcemap_statement_alignment_and_ui_sanity() {
+    let rs_src = fs::read_to_string("examples/rust_to_cpp/01_basics_and_math.rs").unwrap();
+    let res = transpile_with_config(
+        &rs_src,
+        Language::Rust,
+        Language::Cpp,
+        &TranspileOptions::default(),
+    )
+    .unwrap();
+
+    let src_lines: Vec<&str> = rs_src.lines().collect();
+    let dst_lines: Vec<&str> = res.code.lines().collect();
+
+    let src_y_line = src_lines
+        .iter()
+        .position(|l| l.contains("let y: i32 = 27;"))
+        .unwrap()
+        + 1;
+    let dst_y_line = dst_lines
+        .iter()
+        .position(|l| l.contains("int32_t y = 27;"))
+        .unwrap()
+        + 1;
+
+    let mapped_y = res
+        .source_map
+        .iter()
+        .filter(|m| m.kind == "stmt" && m.src_start_line == src_y_line)
+        .min_by_key(|m| m.src_end_line - m.src_start_line)
+        .expect("stmt mapping for let y: i32 = 27;");
+    assert_eq!(
+        mapped_y.dst_start_line, dst_y_line,
+        "Expected line {} (`let y: i32 = 27;`) to map to line {} (`int32_t y = 27;`), got {}",
+        src_y_line, dst_y_line, mapped_y.dst_start_line
+    );
+
+    let app_js = fs::read_to_string("ui/app.js").unwrap();
+    let index_html = fs::read_to_string("ui/index.html").unwrap();
+    assert!(
+        !app_js.contains("pickFolderPath"),
+        "ui/app.js must not call undefined pickFolderPath"
+    );
+    assert!(
+        !app_js.contains(", true);"),
+        "ui/app.js must pass \"err\" instead of boolean true to toast()"
+    );
+    assert!(index_html.contains("id=\"audit-pick-btn\""));
+    assert!(app_js.contains("openAuditFolderPicker"));
+}

@@ -3210,12 +3210,12 @@
     try {
       const data = await apiPost("/api/audit", payload);
       if (!data.ok) {
-        toast(`${t("audit_err")}: ${data.error || ""}`, true);
+        toast(`${t("audit_err")}: ${data.error || ""}`, "err");
         return;
       }
       renderAuditReport(data);
     } catch (e) {
-      toast(`${t("audit_err")}: ${String(e)}`, true);
+      toast(`${t("audit_err")}: ${String(e)}`, "err");
     }
   }
 
@@ -3226,12 +3226,42 @@
     });
   });
 
+  async function openAuditFolderPicker() {
+    if (folderPickerBusy) return;
+    folderPickerBusy = true;
+    try {
+      const initial = auditPathInput ? auditPathInput.value.trim() : "";
+      const data = await pickFolderNativeOrApi(t("batch_pick_in_title"), initial);
+      if (!data.ok) {
+        toast(data.error || t("batch_pick_err"), "err");
+        return;
+      }
+      if (!data.cancelled && data.path && auditPathInput) {
+        auditPathInput.value = data.path;
+        runAudit({ path: data.path });
+      }
+    } catch (e) {
+      toast(t("batch_pick_err"), "err");
+    } finally {
+      folderPickerBusy = false;
+    }
+  }
+
   if (auditPickBtn) {
-    auditPickBtn.addEventListener("click", async () => {
-      const picked = await pickFolderPath(t("batch_pick_in_title"));
-      if (picked && auditPathInput) {
-        auditPathInput.value = picked;
-        runAudit({ path: picked });
+    auditPickBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      openAuditFolderPicker();
+    });
+  }
+
+  if (auditPathInput) {
+    auditPathInput.title = t("batch_pick_hint");
+    auditPathInput.addEventListener("click", openAuditFolderPicker);
+    auditPathInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        const p = auditPathInput.value.trim();
+        if (p) runAudit({ path: p });
       }
     });
   }

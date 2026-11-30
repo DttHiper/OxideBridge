@@ -235,7 +235,7 @@ pub fn build_source_map_and_ir_nodes(
                         find_item_span(dst_code, "method", &m.name, to),
                     ) {
                         entries.push(SourceMapEntry {
-                            ir_id: mid,
+                            ir_id: mid.clone(),
                             kind: "method".to_string(),
                             name: m.name.clone(),
                             src_start_line: ss,
@@ -243,6 +243,17 @@ pub fn build_source_map_and_ir_nodes(
                             dst_start_line: ds,
                             dst_end_line: de,
                         });
+                        align_body_lines(
+                            src_code,
+                            dst_code,
+                            ss,
+                            se,
+                            ds,
+                            de,
+                            &mid,
+                            &m.name,
+                            &mut entries,
+                        );
                     }
                 }
                 continue;
@@ -264,27 +275,214 @@ pub fn build_source_map_and_ir_nodes(
                 dst_end_line: de,
             });
 
-            // Add statement-level sub-line mappings inside function bodies
+            // Add statement-level sub-line mappings inside function bodies using token-aware alignment
             if kind == "fn" && se > ss + 1 && de > ds + 1 {
-                let src_inner = se - ss - 1;
-                let dst_inner = de - ds - 1;
-                for offset in 1..=src_inner {
-                    let s_line = ss + offset;
-                    let mapped = ds + 1 + ((offset - 1) * dst_inner) / src_inner.max(1);
-                    let d_line = mapped.min(de - 1);
-                    entries.push(SourceMapEntry {
-                        ir_id: ir_id.clone(),
-                        kind: "stmt".to_string(),
-                        name: name.to_string(),
-                        src_start_line: s_line,
-                        src_end_line: s_line,
-                        dst_start_line: d_line,
-                        dst_end_line: d_line,
-                    });
-                }
+                align_body_lines(
+                    src_code,
+                    dst_code,
+                    ss,
+                    se,
+                    ds,
+                    de,
+                    &ir_id,
+                    name,
+                    &mut entries,
+                );
             }
         }
     }
 
     (entries, nodes)
+}
+
+fn tokenize_line_for_align(line: &str) -> Vec<String> {
+    let mut tokens = Vec::new();
+    let trimmed = line.trim();
+    if trimmed.contains("println!")
+        || trimmed.contains("eprintln!")
+        || trimmed.contains("std::cout")
+        || trimmed.contains("std::cerr")
+        || trimmed.contains("printf(")
+    {
+        tokens.push("__io__".to_string());
+    }
+    if trimmed.starts_with("let ") || trimmed.contains(" = ") {
+        tokens.push("__assign__".to_string());
+    }
+    let mut cur = String::new();
+    for ch in trimmed.chars() {
+        if ch.is_ascii_alphanumeric() || ch == '_' {
+            cur.push(ch);
+        } else if !cur.is_empty() {
+            let tok = std::mem::take(&mut cur);
+            if !is_align_noise_token(&tok) {
+                tokens.push(tok.to_ascii_lowercase());
+            }
+        }
+    }
+    if !cur.is_empty() && !is_align_noise_token(&cur) {
+        tokens.push(cur.to_ascii_lowercase());
+    }
+    tokens
+}
+
+fn is_align_noise_token(tok: &str) -> bool {
+    matches!(
+        tok,
+        "let"
+            | "mut"
+            | "const"
+            | "auto"
+            | "var"
+            | "int"
+            | "int32_t"
+            | "int64_t"
+            | "uint32_t"
+            | "uint64_t"
+            | "i32"
+            | "i64"
+            | "u32"
+            | "u64"
+            | "usize"
+            | "isize"
+            | "f32"
+            | "f64"
+            | "double"
+            | "float"
+            | "bool"
+            | "std"
+            | "cout"
+            | "cerr"
+            | "endl"
+            | "println"
+            | "eprintln"
+            | "as"
+            | "static_cast"
+    )
+}
+
+fn line_similarity(a: &[String], b: &[String]) -> i32 {
+    if a.is_empty() || b.is_empty() {
+        return 0;
+    }
+    let mut shared = 0i32;
+    let mut used = vec![false; b.len()];
+    for ta in a {
+        for (idx, tb) in b.iter().enumerate() {
+            if !used[idx] && ta == tb {
+                used[idx] = true;
+                shared += 1;
+                break;
+            }
+        }
+    }
+    if shared == 0 {
+        return -5;
+    }
+    (shared * 200) / ((a.len() + b.len()) as i32)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn align_body_lines(
+    src_code: &str,
+    dst_code: &str,
+    ss: usize,
+    se: usize,
+    ds: usize,
+    de: usize,
+    ir_id: &str,
+    name: &str,
+    entries: &mut Vec<SourceMapEntry>,
+) {
+    if se <= ss + 1 || de <= ds + 1 {
+        return;
+    }
+    let src_all: Vec<&str> = src_code.lines().collect();
+    let dst_all: Vec<&str> = dst_code.lines().collect();
+
+    let extract = |lines: &[&str], start: usize, end: usize| -> Vec<(usize, Vec<String>)> {
+        let mut out = Vec::new();
+        for lno in (start + 1)..end {
+            if let Some(raw) = lines.get(lno - 1) {
+                let t = raw.trim();
+                if t.is_empty() || t == "{" || t == "}" || t == "};" || t.starts_with("//") {
+                    continue;
+                }
+                out.push((lno, tokenize_line_for_align(raw)));
+            }
+        }
+        out
+    };
+
+    let s_items = extract(&src_all, ss, se);
+    let d_items = extract(&dst_all, ds, de);
+    if s_items.is_empty() || d_items.is_empty() {
+        return;
+    }
+
+    let m = s_items.len();
+    let n = d_items.len();
+    let mut dp = vec![vec![0i32; n + 1]; m + 1];
+    // Track choice: 0 = diag (match), 1 = up (skip src), 2 = left (skip dst)
+    let mut choice = vec![vec![0u8; n + 1]; m + 1];
+
+    for i in 1..=m {
+        dp[i][0] = dp[i - 1][0] - 1;
+        choice[i][0] = 1;
+    }
+    for j in 1..=n {
+        dp[0][j] = 0;
+        choice[0][j] = 2;
+    }
+
+    for i in 1..=m {
+        for j in 1..=n {
+            let diag = dp[i - 1][j - 1] + line_similarity(&s_items[i - 1].1, &d_items[j - 1].1);
+            let up = dp[i - 1][j] - 1;
+            let left = dp[i][j - 1];
+            if diag >= up && diag >= left {
+                dp[i][j] = diag;
+                choice[i][j] = 0;
+            } else if left >= up {
+                dp[i][j] = left;
+                choice[i][j] = 2;
+            } else {
+                dp[i][j] = up;
+                choice[i][j] = 1;
+            }
+        }
+    }
+
+    let mut matched: Vec<(usize, usize)> = Vec::new();
+    let (mut i, mut j) = (m, n);
+    while i > 0 || j > 0 {
+        match choice[i][j] {
+            0 if i > 0 && j > 0 => {
+                matched.push((s_items[i - 1].0, d_items[j - 1].0));
+                i -= 1;
+                j -= 1;
+            }
+            1 if i > 0 => {
+                let fallback_d = if j > 0 { d_items[j - 1].0 } else { d_items[0].0 };
+                matched.push((s_items[i - 1].0, fallback_d));
+                i -= 1;
+            }
+            _ => {
+                j = j.saturating_sub(1);
+            }
+        }
+    }
+    matched.reverse();
+
+    for (s_line, d_line) in matched {
+        entries.push(SourceMapEntry {
+            ir_id: ir_id.to_string(),
+            kind: "stmt".to_string(),
+            name: name.to_string(),
+            src_start_line: s_line,
+            src_end_line: s_line,
+            dst_start_line: d_line,
+            dst_end_line: d_line,
+        });
+    }
 }

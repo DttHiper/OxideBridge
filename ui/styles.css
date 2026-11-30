@@ -861,6 +861,19 @@ select:focus, input[type="text"]:focus {
   opacity: 0.75;
 }
 
+.path-picker-btn {
+  pointer-events: auto;
+  cursor: pointer;
+  background: transparent;
+  border: none;
+  padding: 2px 4px;
+  z-index: 2;
+}
+
+.path-picker-btn:hover {
+  opacity: 1;
+}
+
 .checkbox-field {
   display: inline-flex;
   align-items: center;
