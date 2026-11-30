@@ -42,7 +42,12 @@ PKG_DIR="$STAGE_DIR/$DIST_NAME"
 mkdir -p "$PKG_DIR"
 cp "$ROOT_DIR/target/$TARGET/release/OxideBridge.exe" "$PKG_DIR/OxideBridge.exe"
 cp "$ROOT_DIR/target/$TARGET/release/oxide-bridge.exe" "$PKG_DIR/oxide-bridge.exe"
-cp -R "$ROOT_DIR/examples" "$PKG_DIR/examples"
+mkdir -p "$PKG_DIR/examples"
+for ex_dir in cpp_to_rust rust_to_cpp cpp_advanced_stdlib rust_advanced_stdlib v1_3_features v1_4_features cpp_multifile_project rust_multifile_project; do
+    if [ -d "$ROOT_DIR/examples/$ex_dir" ]; then
+        cp -R "$ROOT_DIR/examples/$ex_dir" "$PKG_DIR/examples/$ex_dir"
+    fi
+done
 cp "$ROOT_DIR/README.md" "$PKG_DIR/README.md"
 
 rm -f "$ZIP_PATH"

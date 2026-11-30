@@ -28,9 +28,9 @@ cat > "$CONTENTS_DIR/Info.plist" << 'PLIST'
     <key>CFBundleIdentifier</key>
     <string>com.oxidebridge.studio</string>
     <key>CFBundleVersion</key>
-    <string>1.4.1</string>
+    <string>1.4.2</string>
     <key>CFBundleShortVersionString</key>
-    <string>1.4.1</string>
+    <string>1.4.2</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleExecutable</key>
@@ -50,8 +50,13 @@ cat > "$CONTENTS_DIR/Info.plist" << 'PLIST'
 </plist>
 PLIST
 
-echo "==> 3/5 Bundling example projects..."
-cp -R "$ROOT_DIR/examples" "$RESOURCES_DIR/examples"
+echo "==> 3/5 Bundling curated example projects..."
+mkdir -p "$RESOURCES_DIR/examples"
+for ex_dir in cpp_to_rust rust_to_cpp cpp_advanced_stdlib rust_advanced_stdlib v1_3_features v1_4_features cpp_multifile_project rust_multifile_project; do
+    if [ -d "$ROOT_DIR/examples/$ex_dir" ]; then
+        cp -R "$ROOT_DIR/examples/$ex_dir" "$RESOURCES_DIR/examples/$ex_dir"
+    fi
+done
 
 echo "==> 4/5 Generating AppIcon.icns..."
 CLANG_MODULE_CACHE_PATH=/tmp/oxide_clang_cache swift -module-cache-path /tmp/oxide_swift_cache "$ROOT_DIR/desktop/macos/make_icon.swift" "$RESOURCES_DIR/AppIcon.icns"

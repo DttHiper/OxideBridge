@@ -285,14 +285,8 @@ fn handle_list_examples() -> Vec<u8> {
         ("basics_rs", "Rust → C++20 Basics", "Rust → C++20 Temelleri", "examples/rust_to_cpp", "rust", "cpp"),
         ("stl", "C++ STL Containers & Algorithms", "C++ STL Konteyner & Algoritmalar", "examples/cpp_advanced_stdlib", "cpp", "rust"),
         ("stl_rs", "Rust Advanced Stdlib", "Rust İleri Standart Kütüphane", "examples/rust_advanced_stdlib", "rust", "cpp"),
-        ("edge", "Edge Cases (C++ → Rust)", "Uç Durumlar (C++ → Rust)", "examples/cpp_edge_cases", "cpp", "rust"),
-        ("edge_rs", "Edge Cases (Rust → C++20)", "Uç Durumlar (Rust → C++20)", "examples/rust_edge_cases", "rust", "cpp"),
         ("v1_3", "v1.3 Features (Concurrency, FFI, Tests)", "v1.3 Özellikleri (Eşzamanlılık, FFI, Test)", "examples/v1_3_features", "cpp", "rust"),
         ("v1_4", "v1.4 Features (Exceptions, Zero-Copy, CMake)", "v1.4 Özellikleri (İstisnalar, Sıfır Kopya, CMake)", "examples/v1_4_features", "cpp", "rust"),
-        ("stress_v1", "Stress Tests v1 (C++)", "Stres Testleri v1 (C++)", "examples/cpp_stress_tests", "cpp", "rust"),
-        ("stress_v2", "Stress Tests v2 (C++)", "Stres Testleri v2 (C++)", "examples/cpp_stress_tests_v2", "cpp", "rust"),
-        ("stress_v3", "Stress Tests v3 (C++)", "Stres Testleri v3 (C++)", "examples/cpp_stress_tests_v3", "cpp", "rust"),
-        ("stress_rs", "Stress Tests (Rust)", "Stres Testleri (Rust)", "examples/rust_stress_tests", "rust", "cpp"),
     ];
 
     for (cat_id, label_en, label_tr, dir, default_from, default_to) in single_specs {
@@ -313,9 +307,7 @@ fn handle_list_examples() -> Vec<u8> {
     let mut proj_items = Vec::new();
     for (name, dir, from, to) in [
         ("cpp_multifile_project", "examples/cpp_multifile_project", "cpp", "rust"),
-        ("cpp_multifile_mini_engine", "examples/cpp_multifile_mini_engine", "cpp", "rust"),
         ("rust_multifile_project", "examples/rust_multifile_project", "rust", "cpp"),
-        ("rust_multifile_vm", "examples/rust_multifile_vm", "rust", "cpp"),
     ] {
         let resolved = resolve_read_path(Path::new(dir));
         if resolved.is_dir() {
@@ -2016,7 +2008,7 @@ fn handle_list_project_examples() -> Vec<u8> {
             .filter(|p| {
                 p.is_dir()
                     && p.file_name().and_then(|s| s.to_str()).is_some_and(|n| {
-                        n.starts_with("cpp_multifile") || n.starts_with("rust_multifile")
+                        n == "cpp_multifile_project" || n == "rust_multifile_project"
                     })
             })
             .collect();
