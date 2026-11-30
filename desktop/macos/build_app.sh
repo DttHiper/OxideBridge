@@ -28,9 +28,9 @@ cat > "$CONTENTS_DIR/Info.plist" << 'PLIST'
     <key>CFBundleIdentifier</key>
     <string>com.oxidebridge.studio</string>
     <key>CFBundleVersion</key>
-    <string>1.4.2</string>
+    <string>1.4.3</string>
     <key>CFBundleShortVersionString</key>
-    <string>1.4.2</string>
+    <string>1.4.3</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleExecutable</key>
@@ -52,7 +52,7 @@ PLIST
 
 echo "==> 3/5 Bundling curated example projects..."
 mkdir -p "$RESOURCES_DIR/examples"
-for ex_dir in cpp_to_rust rust_to_cpp cpp_advanced_stdlib rust_advanced_stdlib v1_3_features v1_4_features cpp_multifile_project rust_multifile_project; do
+for ex_dir in cpp_to_rust rust_to_cpp v1_3_features v1_4_features cpp_multifile_project rust_multifile_project; do
     if [ -d "$ROOT_DIR/examples/$ex_dir" ]; then
         cp -R "$ROOT_DIR/examples/$ex_dir" "$RESOURCES_DIR/examples/$ex_dir"
     fi

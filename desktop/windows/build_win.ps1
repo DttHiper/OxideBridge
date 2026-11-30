@@ -16,7 +16,13 @@ try {
     New-Item -ItemType Directory -Path $PkgDir -Force | Out-Null
     Copy-Item (Join-Path $RootDir "target\release\OxideBridge.exe") (Join-Path $PkgDir "OxideBridge.exe")
     Copy-Item (Join-Path $RootDir "target\release\oxide-bridge.exe") (Join-Path $PkgDir "oxide-bridge.exe")
-    Copy-Item (Join-Path $RootDir "examples") (Join-Path $PkgDir "examples") -Recurse
+    New-Item -ItemType Directory -Path (Join-Path $PkgDir "examples") -Force | Out-Null
+    foreach ($exDir in @("cpp_to_rust", "rust_to_cpp", "v1_3_features", "v1_4_features", "cpp_multifile_project", "rust_multifile_project")) {
+        $srcEx = Join-Path $RootDir "examples\$exDir"
+        if (Test-Path $srcEx) {
+            Copy-Item $srcEx (Join-Path $PkgDir "examples\$exDir") -Recurse
+        }
+    }
     Copy-Item (Join-Path $RootDir "README.md") (Join-Path $PkgDir "README.md")
 
     if (Test-Path $ZipPath) {

@@ -280,19 +280,71 @@ fn handle_list_examples() -> Vec<u8> {
     let mut items = Vec::new();
     let mut categories = Vec::new();
 
-    let single_specs: &[(&str, &str, &str, &str, &str, &str)] = &[
-        ("basics", "Basics & Control Flow", "Temel & Kontrol Akışı", "examples/cpp_to_rust", "cpp", "rust"),
-        ("basics_rs", "Rust → C++20 Basics", "Rust → C++20 Temelleri", "examples/rust_to_cpp", "rust", "cpp"),
-        ("stl", "C++ STL Containers & Algorithms", "C++ STL Konteyner & Algoritmalar", "examples/cpp_advanced_stdlib", "cpp", "rust"),
-        ("stl_rs", "Rust Advanced Stdlib", "Rust İleri Standart Kütüphane", "examples/rust_advanced_stdlib", "rust", "cpp"),
-        ("v1_3", "v1.3 Features (Concurrency, FFI, Tests)", "v1.3 Özellikleri (Eşzamanlılık, FFI, Test)", "examples/v1_3_features", "cpp", "rust"),
-        ("v1_4", "v1.4 Features (Exceptions, Zero-Copy, CMake)", "v1.4 Özellikleri (İstisnalar, Sıfır Kopya, CMake)", "examples/v1_4_features", "cpp", "rust"),
+    let curated_cats: &[(&str, &str, &str, &[(&str, &str, &str)])] = &[
+        (
+            "basics",
+            "C++ → Rust",
+            "C++ → Rust",
+            &[
+                ("examples/cpp_to_rust/01_basics_and_math.cpp", "cpp", "rust"),
+                ("examples/cpp_to_rust/03_collections_and_maps.cpp", "cpp", "rust"),
+                ("examples/cpp_to_rust/04_classes_and_enums.cpp", "cpp", "rust"),
+                ("examples/cpp_to_rust/05_algorithms_and_graphs.cpp", "cpp", "rust"),
+            ],
+        ),
+        (
+            "basics_rs",
+            "Rust → C++20",
+            "Rust → C++20",
+            &[
+                ("examples/rust_to_cpp/01_basics_and_math.rs", "rust", "cpp"),
+                ("examples/rust_to_cpp/04_structs_methods_enums.rs", "rust", "cpp"),
+                ("examples/rust_to_cpp/06_complex_ledger_engine.rs", "rust", "cpp"),
+            ],
+        ),
+        (
+            "v1_3",
+            "Concurrency, FFI & Tests",
+            "Eşzamanlılık, FFI & Test",
+            &[
+                ("examples/v1_3_features/concurrency_atomics.cpp", "cpp", "rust"),
+                ("examples/v1_3_features/ffi_bridge.h", "cpp", "rust"),
+                ("examples/v1_3_features/unit_tests_gtest.cpp", "cpp", "rust"),
+            ],
+        ),
+        (
+            "v1_4",
+            "Exceptions, Zero-Copy & CMake",
+            "İstisnalar, Sıfır Kopya & CMake",
+            &[
+                ("examples/v1_4_features/01_exceptions_to_result.cpp", "cpp", "rust"),
+                ("examples/v1_4_features/02_zero_copy_views.cpp", "cpp", "rust"),
+                ("examples/v1_4_features/03_result_to_cpp_exceptions.rs", "rust", "cpp"),
+            ],
+        ),
     ];
 
-    for (cat_id, label_en, label_tr, dir, default_from, default_to) in single_specs {
+    for (cat_id, label_en, label_tr, entries) in curated_cats {
         let mut cat_items = Vec::new();
-        collect_examples_auto(dir, default_from, default_to, &mut cat_items);
-        items.extend(cat_items.clone());
+        for (rel, from, to) in *entries {
+            let p = Path::new(rel);
+            if resolve_read_path(p).is_file() {
+                let name = p
+                    .file_name()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or(rel)
+                    .to_string();
+                let obj = JsonValue::Object(vec![
+                    ("name".into(), JsonValue::Str(name)),
+                    ("path".into(), JsonValue::Str((*rel).into())),
+                    ("from".into(), JsonValue::Str((*from).into())),
+                    ("to".into(), JsonValue::Str((*to).into())),
+                    ("kind".into(), JsonValue::Str("single".into())),
+                ]);
+                cat_items.push(obj.clone());
+                items.push(obj);
+            }
+        }
         if !cat_items.is_empty() {
             categories.push(JsonValue::Object(vec![
                 ("id".into(), JsonValue::Str((*cat_id).into())),
@@ -336,46 +388,6 @@ fn handle_list_examples() -> Vec<u8> {
         ("categories".into(), JsonValue::Array(categories)),
     ]);
     json_response(200, obj)
-}
-
-fn collect_examples_auto(dir: &str, default_from: &str, default_to: &str, out: &mut Vec<JsonValue>) {
-    let resolved_dir = resolve_read_path(Path::new(dir));
-    let Ok(rd) = fs::read_dir(&resolved_dir) else {
-        return;
-    };
-    let mut paths: Vec<PathBuf> = rd.filter_map(|e| e.ok().map(|x| x.path())).collect();
-    paths.sort();
-    for p in paths {
-        if !p.is_file() {
-            continue;
-        }
-        let ext = p
-            .extension()
-            .and_then(|e| e.to_str())
-            .unwrap_or("")
-            .to_ascii_lowercase();
-        if !matches!(ext.as_str(), "cpp" | "cc" | "cxx" | "c" | "rs" | "h" | "hpp") {
-            continue;
-        }
-        let (from, to) = match ext.as_str() {
-            "rs" => ("rust", "cpp"),
-            "cpp" | "cc" | "cxx" | "c" | "h" | "hpp" => ("cpp", "rust"),
-            _ => (default_from, default_to),
-        };
-        let name = p
-            .file_name()
-            .and_then(|s| s.to_str())
-            .unwrap_or("")
-            .to_string();
-        let rel = format!("{}/{}", dir.trim_end_matches('/'), name);
-        out.push(JsonValue::Object(vec![
-            ("name".into(), JsonValue::Str(name)),
-            ("path".into(), JsonValue::Str(rel)),
-            ("from".into(), JsonValue::Str(from.into())),
-            ("to".into(), JsonValue::Str(to.into())),
-            ("kind".into(), JsonValue::Str("single".into())),
-        ]));
-    }
 }
 
 fn handle_get_example(query: &str) -> Vec<u8> {
@@ -2001,33 +2013,15 @@ fn http_response(status: u16, content_type: &str, body: &[u8]) -> Vec<u8> {
 
 fn handle_list_project_examples() -> Vec<u8> {
     let mut items = Vec::new();
-    let examples_root = resolve_read_path(Path::new("examples"));
-    if let Ok(rd) = fs::read_dir(&examples_root) {
-        let mut dirs: Vec<PathBuf> = rd
-            .filter_map(|e| e.ok().map(|x| x.path()))
-            .filter(|p| {
-                p.is_dir()
-                    && p.file_name().and_then(|s| s.to_str()).is_some_and(|n| {
-                        n == "cpp_multifile_project" || n == "rust_multifile_project"
-                    })
-            })
-            .collect();
-        dirs.sort();
-        for d in dirs {
-            let name = d
-                .file_name()
-                .and_then(|s| s.to_str())
-                .unwrap_or("project")
-                .to_string();
-            let (from, to) = if name.starts_with("rust_multifile") {
-                ("rust", "cpp")
-            } else {
-                ("cpp", "rust")
-            };
-            let rel = format!("examples/{}", name);
+    for (name, rel, from, to) in [
+        ("cpp_multifile_project", "examples/cpp_multifile_project", "cpp", "rust"),
+        ("rust_multifile_project", "examples/rust_multifile_project", "rust", "cpp"),
+    ] {
+        let resolved = resolve_read_path(Path::new(rel));
+        if resolved.is_dir() {
             items.push(JsonValue::Object(vec![
-                ("name".into(), JsonValue::Str(name)),
-                ("path".into(), JsonValue::Str(rel)),
+                ("name".into(), JsonValue::Str(name.into())),
+                ("path".into(), JsonValue::Str(rel.into())),
                 ("from".into(), JsonValue::Str(from.into())),
                 ("to".into(), JsonValue::Str(to.into())),
             ]));

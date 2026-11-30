@@ -241,10 +241,9 @@ fn test_v1_4_explain_and_benchmark_http_api() {
     let ex_list = parse_json(&b).unwrap();
     let cats = ex_list.get_array("categories").expect("categories array");
     assert!(cats.iter().any(|c| c.get_str("id") == Some("v1_4")));
-    assert!(!cats.iter().any(|c| matches!(
-        c.get_str("id"),
-        Some("stress_v1" | "stress_v2" | "stress_v3" | "stress_rs" | "edge" | "edge_rs")
-    )));
+    let flat = ex_list.get_array("examples").expect("examples array");
+    assert!(flat.len() <= 20, "Examples list should stay curated, got {}", flat.len());
+    assert!(!cats.iter().any(|c| c.get_str("id") == Some("stress_v1")));
 
     let bench_payload = JsonValue::Object(vec![
         ("path".into(), JsonValue::Str("examples/v1_4_features/01_exceptions_to_result.cpp".into())),

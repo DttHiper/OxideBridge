@@ -1,8 +1,8 @@
 class Oxidebridge < Formula
   desc "Zero-dependency bidirectional C++ <-> Rust transpiler, verifier, and studio"
   homepage "https://github.com/dtthiper/OxideBridge"
-  url "https://github.com/dtthiper/OxideBridge/archive/refs/tags/v1.4.2.tar.gz"
-  version "1.4.2"
+  url "https://github.com/dtthiper/OxideBridge/archive/refs/tags/v1.4.3.tar.gz"
+  version "1.4.3"
   license "MIT"
 
   depends_on "rust" => :build

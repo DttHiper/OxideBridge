@@ -115,7 +115,7 @@
         </label>
         <div class="settings-divider"></div>
         <div class="update-row">
-          <span class="meta-chip" id="app-version-chip">v1.4.2</span>
+          <span class="meta-chip" id="app-version-chip">v1.4.3</span>
           <button class="btn btn-secondary btn-sm" id="check-update-btn" data-i18n="btn_check_update">Check for Updates</button>
         </div>
         <div class="update-status hidden" id="update-status"></div>
@@ -449,15 +449,15 @@
           <div class="batch-presets">
             <span class="preset-label" data-i18n="batch_presets">Quick Presets:</span>
             <button class="btn btn-ghost preset-btn audit-preset-btn" data-path="examples/cpp_to_rust">examples/cpp_to_rust</button>
-            <button class="btn btn-ghost preset-btn audit-preset-btn" data-path="examples/cpp_stress_tests">examples/cpp_stress_tests</button>
+            <button class="btn btn-ghost preset-btn audit-preset-btn" data-path="examples/rust_to_cpp">examples/rust_to_cpp</button>
+            <button class="btn btn-ghost preset-btn audit-preset-btn" data-path="examples/v1_4_features">examples/v1_4_features</button>
             <button class="btn btn-ghost preset-btn audit-preset-btn" data-path="examples/cpp_multifile_project">examples/cpp_multifile_project</button>
-            <button class="btn btn-ghost preset-btn audit-preset-btn" data-path="examples/rust_stress_tests">examples/rust_stress_tests</button>
           </div>
           <div class="batch-form">
             <label class="field">
               <span data-i18n="audit_dir_label">Target Path (Folder or File)</span>
               <div class="path-picker-wrap">
-                <input type="text" id="audit-path-input" class="path-picker-input" value="examples/cpp_stress_tests" />
+                <input type="text" id="audit-path-input" class="path-picker-input" value="examples/v1_4_features" />
                 <button type="button" class="path-picker-icon path-picker-btn" id="audit-pick-btn" title="Choose folder" aria-label="Choose folder">📂</button>
               </div>
             </label>
@@ -619,7 +619,7 @@
           <div>
             <h2 id="update-modal-title" data-i18n="update_modal_title">Update Available</h2>
             <div class="update-version-row">
-              <span class="meta-chip" id="update-ver-current">v1.4.2</span>
+              <span class="meta-chip" id="update-ver-current">v1.4.3</span>
               <span class="update-ver-arrow">→</span>
               <span class="update-ver-pill" id="update-ver-latest">v1.3.0</span>
               <span class="meta-chip" id="update-meta-chip"></span>
