@@ -2492,6 +2492,11 @@
     verifyErrorBox.classList.add("hidden");
     verifyBtn.disabled = true;
 
+    const verifySanBox = document.getElementById("verify-sanitizer-box");
+    const verifyCasesBox = document.getElementById("verify-cases-box");
+    if (verifySanBox) { verifySanBox.classList.add("hidden"); verifySanBox.textContent = ""; }
+    if (verifyCasesBox) { verifyCasesBox.classList.add("hidden"); verifyCasesBox.textContent = ""; }
+
     try {
       const data = await apiPost("/api/verify-project", {
         project_name: state.projectName,
