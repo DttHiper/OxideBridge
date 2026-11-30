@@ -162,6 +162,7 @@
       diff_config_b: "Configuration B (Right)",
       diff_strict_short: "Strict Safe",
       diff_empty: "Enter code in Transpiler and click Compare to inspect differences across settings.",
+      diff_identical_note: "Output code is identical for both configurations (+0 / -0). Note: C++17/20/23 applies to Rust → C++20, Naming changes non-idiomatic identifiers, and Strict Safe affects the Quality Score.",
       setting_auto_format: "Auto-format output (rustfmt / clang-format)",
       setting_strict_safe: "Strict Safe Rust scoring",
       setting_preserve_comments: "Emit generated file header comment",
@@ -446,6 +447,7 @@
       diff_config_b: "Yapılandırma B (Sağ)",
       diff_strict_short: "Katı Güvenlik",
       diff_empty: "Ayarlar arası farkları görmek için Dönüştürücüye kod girip Karşılaştır'a tıklayın.",
+      diff_identical_note: "Her iki yapılandırma için üretilen kod aynı (+0 / -0). Not: C++17/20/23 yalnızca Rust → C++ yönünü, İsimlendirme idiyomatik olmayan adları, Strict Safe ise Kalite Puanını etkiler.",
       setting_cpp_exceptions: "Rust Result → C++ try/catch istisnaları",
       verify_auto_heal: "Otomatik Onar",
       verify_auto_heal_title: "Yaygın derleme hatalarını otomatik onar (en fazla 3 deneme)",
@@ -996,6 +998,8 @@
         runDumpIr();
       } else if (target === "graph") {
         renderDependencyGraph();
+      } else if (target === "diff") {
+        runDiff();
       }
     });
   });
@@ -3055,8 +3059,10 @@
   const diffTbody = document.getElementById("diff-tbody");
   const runDiffBtn = document.getElementById("run-diff-btn");
 
+  const diffInfoNote = document.getElementById("diff-info-note");
+
   async function runDiff() {
-    const isMulti = state.mode === "multifile";
+    const isMulti = state.mode === "project";
     const code = srcEditor.value;
     if (!isMulti && !code.trim()) {
       toast(t("verify_enter_code"), "err");
@@ -3102,6 +3108,14 @@
       }
       if (diffSummaryChip && data.stats) {
         diffSummaryChip.textContent = `+${data.stats.added} / -${data.stats.removed}`;
+        if (diffInfoNote) {
+          if ((data.stats.added || 0) === 0 && (data.stats.removed || 0) === 0) {
+            diffInfoNote.textContent = t("diff_identical_note");
+            diffInfoNote.classList.remove("hidden");
+          } else {
+            diffInfoNote.classList.add("hidden");
+          }
+        }
       }
       if (diffTbody) {
         diffTbody.innerHTML = "";
@@ -3123,6 +3137,9 @@
   }
 
   runDiffBtn?.addEventListener("click", runDiff);
+  [diffACppStd, diffANaming, diffAStrict, diffBCppStd, diffBNaming, diffBStrict].forEach((el) => {
+    el?.addEventListener("change", runDiff);
+  });
   document.querySelectorAll(".diff-preset-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
       const p = btn.dataset.preset;
@@ -3134,11 +3151,19 @@
         if (diffAStrict) diffAStrict.checked = false;
         if (diffBStrict) diffBStrict.checked = false;
       } else if (p === "strict") {
+        if (diffACppStd) diffACppStd.value = "c++20";
+        if (diffBCppStd) diffBCppStd.value = "c++20";
+        if (diffANaming) diffANaming.value = "preserve";
+        if (diffBNaming) diffBNaming.value = "preserve";
         if (diffAStrict) diffAStrict.checked = false;
         if (diffBStrict) diffBStrict.checked = true;
       } else if (p === "naming") {
+        if (diffACppStd) diffACppStd.value = "c++20";
+        if (diffBCppStd) diffBCppStd.value = "c++20";
         if (diffANaming) diffANaming.value = "preserve";
         if (diffBNaming) diffBNaming.value = "idiomatic";
+        if (diffAStrict) diffAStrict.checked = false;
+        if (diffBStrict) diffBStrict.checked = false;
       }
       runDiff();
     });

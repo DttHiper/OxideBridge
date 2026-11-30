@@ -309,4 +309,45 @@ fn test_v1_4_1_sourcemap_statement_alignment_and_ui_sanity() {
     );
     assert!(index_html.contains("id=\"audit-pick-btn\""));
     assert!(app_js.contains("openAuditFolderPicker"));
+    assert!(
+        !app_js.contains("state.mode === \"multifile\""),
+        "ui/app.js must check state.mode === \"project\", not \"multifile\""
+    );
+}
+
+#[test]
+fn test_v1_4_4_diff_api_and_multifile_mode() {
+    let cpp_camel = "int calcValue(int myInput) { return myInput + 1; }\nint main() { return calcValue(4); }\n";
+    let payload = JsonValue::Object(vec![
+        ("code".into(), JsonValue::Str(cpp_camel.into())),
+        ("from".into(), JsonValue::Str("cpp".into())),
+        ("to".into(), JsonValue::Str("rust".into())),
+        (
+            "config_a".into(),
+            JsonValue::Object(vec![
+                ("cpp_std".into(), JsonValue::Str("c++20".into())),
+                ("naming_style".into(), JsonValue::Str("preserve".into())),
+                ("strict_safe".into(), JsonValue::Bool(false)),
+            ]),
+        ),
+        (
+            "config_b".into(),
+            JsonValue::Object(vec![
+                ("cpp_std".into(), JsonValue::Str("c++20".into())),
+                ("naming_style".into(), JsonValue::Str("idiomatic".into())),
+                ("strict_safe".into(), JsonValue::Bool(true)),
+            ]),
+        ),
+    ])
+    .to_json_string();
+    let (h, b) = http_post("/api/diff", &payload);
+    assert!(h.contains("200 OK"));
+    let d = parse_json(&b).unwrap();
+    assert_eq!(d.get_bool("ok"), Some(true));
+    let stats = d.get("stats").expect("stats");
+    assert!(
+        stats.get_number("added").unwrap_or(0.0) > 0.0,
+        "Expected naming diff between preserve and idiomatic: {}",
+        b
+    );
 }
