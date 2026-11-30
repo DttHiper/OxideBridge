@@ -10,7 +10,7 @@ Tek dosya **C++ ↔ Rust** çevirisinin yanı sıra **çift yönlü çoklu dosya
 
 ## Özellikler
 
-- **Sıfır Harici Bağımlılık**: Dönüştürücü motoru, `oxidebridge.toml` ayrıştırıcısı, diff motoru, WASM ABI'si, gömülü HTTP/JSON sunucusu ve ZIP arşivleyici yalnızca Rust `std` ile yazılmıştır.
+- **Sıfır Harici Bağımlılık**: Dönüştürücü motoru, `oxidebridge.toml` ayrıştırıcısı, diff motoru, gömülü HTTP/JSON sunucusu ve ZIP arşivleyici yalnızca Rust `std` ile yazılmıştır.
 - **Çift Yönlü Dönüşüm (C++ ↔ Rust)**:
   - **C++20 → Rust**: Sınıflar, kalıtım, `virtual`/`override`, CRTP şablonları, operatör aşırı yükleme, akıllı işaretçiler (`unique_ptr`, `shared_ptr`), lambdalar, STL konteyner/algoritmaları (`vector`, `map`, `set`, `unordered_set`, `deque`, `stack`, `priority_queue`, `optional`, `variant`, `tuple`, `ostringstream`), korutinler (`co_yield`), C variadic argümanlar ve otomatik `mut` çıkarımı.
   - **Rust → C++17 / C++20 / C++23**: `Result<T, E>` ve `?` hata yayılımı, özyinelemeli `Box<T>` yapıları, jenerik `struct`/`impl`/`fn` şablonları, `closure` ve `fn(...)` işaretçileri, `BTreeSet` / `HashSet` / `VecDeque` / `BinaryHeap` / `BTreeMap`, `struct` enum varyantları, `match` guard'ları, aralık desenleri, sarmalayan (wrapping) bit işlemleri ve `type` takma adları (seçilebilir hedef C++ standardı ile).
@@ -27,9 +27,8 @@ Tek dosya **C++ ↔ Rust** çevirisinin yanı sıra **çift yönlü çoklu dosya
 - **Kalite Puanlama, Quick-Fix ve Biçimlendirme**:
   - **Güvenlik ve Modernlik Analizörü**: `A+`–`D` kalite puanının yanında gereksiz `.clone()`, ham işaretçi döngüleri ve `unsafe` blokları için tek tıkla uygulanabilir **Quick-Fix** önerileri sunar.
   - **Kod Biçimlendirme**: Sistemde mevcutsa `rustfmt` ve `clang-format` ile tek tıkla veya otomatik biçimlendirme yapar.
-- **Etkileşimli Stüdyo, WASM Playground ve IDE Eklentisi**:
+- **Etkileşimli Stüdyo ve IDE Eklentisi**:
   - **Çift Panelli Stüdyo**: Canlı Mod, Tek/Çoklu Dosya modu, **Satır Eşleme (Source Map)** ile çift yönlü vurgulama (`Kaynak ↔ Hedef ↔ IR İnceleyici`), saf SVG **Etkileşimli Bağımlılık Grafiği** (döngüsel bağımlılık vurgulu), **Ayarlar Arası Diff** görünümü, Koyu/Açık tema, **İngilizce / Türkçe** arayüz ve GitHub Releases güncelleyici.
-  - **WASM Canlı Playground (`playground/`)**: Sunucusuz tarayıcı içi dönüştürme (`src/wasm.rs`, `scripts/build_wasm.sh`).
   - **VS Code / Antigravity Eklentisi (`extensions/vscode/`)**: Seçili kodu veya aktif dosyayı `oxide-bridge transpile -` ile yan sekmede dönüştürür.
 
 ---
@@ -125,20 +124,10 @@ Windows üzerinde doğrudan paketlemek için (PowerShell):
 .\desktop\windows\build_win.ps1
 ```
 
-### Paket Yöneticileri ve Linux
+### Paket Yöneticileri
 
 - **macOS (Homebrew)**: [`packaging/homebrew/oxidebridge.rb`](packaging/homebrew/oxidebridge.rb)
 - **Windows (Scoop / Winget)**: [`packaging/scoop/oxidebridge.json`](packaging/scoop/oxidebridge.json) ve [`packaging/winget/`](packaging/winget/)
-- **Linux (`.deb` / `.AppImage`)**: Release iş akışı (`.github/workflows/release.yml`) ile üretilir
-
-### Tarayıcı WASM Playground
-
-Sıfır bağımlılıklı `wasm32-unknown-unknown` modülünü derleyip `playground/` klasörünü sunun:
-
-```bash
-bash scripts/build_wasm.sh
-python3 -m http.server -d playground 8080
-```
 
 ### Komut Satırı (CLI)
 
@@ -177,10 +166,9 @@ OxideBridge/
 ├── Cargo.toml                  # Paket ve ikili dosya tanımları (v1.3.0)
 ├── build.rs                    # Windows simge ve sürüm kaynağı gömme
 ├── Makefile                    # Derleme, test ve paketleme hedefleri
-├── .github/workflows/          # Release (macOS/Windows/Linux) ve WASM Playground iş akışları
-├── src/                        # Dönüştürücü motoru, IR, geçişler, config, diff, ffi, sourcemap, wasm, analizör, sunucu, doğrulayıcı
+├── .github/workflows/          # Release iş akışı (macOS & Windows)
+├── src/                        # Dönüştürücü motoru, IR, geçişler, config, diff, ffi, sourcemap, analizör, sunucu, doğrulayıcı
 ├── ui/                         # Gömülü web arayüzü (EN / TR)
-├── playground/                 # Statik WebAssembly Canlı Playground
 ├── extensions/vscode/          # Hafif VS Code / Antigravity eklentisi
 ├── packaging/                  # Homebrew, Scoop ve Winget manifestleri
 ├── desktop/
@@ -188,5 +176,5 @@ OxideBridge/
 │   └── windows/                # Windows x64 masaüstü uygulaması ve ZIP betikleri
 ├── examples/                   # Tek dosya, STL, v1.3 özellikleri, stres testi (v1–v3) ve çoklu dosya projeleri
 ├── tests/                      # Entegrasyon ve uçtan uca doğrulama testleri
-└── scripts/                    # Python E2E betiği ve WASM derleme betiği
+└── scripts/                    # Python E2E doğrulama betiği
 ```

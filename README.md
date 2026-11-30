@@ -10,7 +10,7 @@ In addition to single-file **C++ ↔ Rust** transpilation, it supports **bidirec
 
 ## Features
 
-- **Zero External Dependencies**: The transpiler engine, `oxidebridge.toml` parser, diff engine, WASM ABI, embedded HTTP/JSON server, and PKZIP archiver are written purely in the Rust standard library (`std`).
+- **Zero External Dependencies**: The transpiler engine, `oxidebridge.toml` parser, diff engine, embedded HTTP/JSON server, and PKZIP archiver are written purely in the Rust standard library (`std`).
 - **Bidirectional Transpilation (C++ ↔ Rust)**:
   - **C++20 → Rust**: Classes, inheritance, `virtual`/`override`, CRTP templates, operator overloading, smart pointers (`unique_ptr`, `shared_ptr`), lambdas, STL containers & algorithms (`vector`, `map`, `set`, `unordered_set`, `deque`, `stack`, `priority_queue`, `optional`, `variant`, `tuple`, `ostringstream`), coroutines (`co_yield`), C variadic arguments, and automatic `mut` inference.
   - **Rust → C++17 / C++20 / C++23**: `Result<T, E>` & `?` error propagation, recursive `Box<T>` types, generic `struct`/`impl`/`fn` templates, closures & `fn(...)` pointers, `BTreeSet` / `HashSet` / `VecDeque` / `BinaryHeap` / `BTreeMap`, `struct` enum variants, `match` guards, range patterns, wrapping bitwise ops, and `type` aliases (with configurable target C++ standard).
@@ -27,9 +27,8 @@ In addition to single-file **C++ ↔ Rust** transpilation, it supports **bidirec
 - **Code Quality Scoring, Quick-Fix & Formatting**:
   - **Safety & Modernity Analyzer**: Computes an `A+`–`D` quality grade with actionable **Quick-Fix** suggestions (`rule_id`, line, EN/TR message, one-click **Apply Fix** in the UI) for redundant `.clone()`, raw pointer loops, and `unsafe` blocks.
   - **Code Formatting**: Integrates with `rustfmt` and `clang-format` (manual or auto-format on transpile).
-- **Interactive Studio UI, WASM Playground & IDE Extension**:
+- **Interactive Studio UI & IDE Extension**:
   - **Dual-Pane Studio**: Live Mode, Single/Multi-File modes, **Source Map** bidirectional cross-highlighting (`Source ↔ Target ↔ IR Inspector`), pure-SVG **Interactive Dependency Graph** (highlighting resolved circular dependencies), **Settings Diff** side-by-side comparison, Dark/Light themes, **English / Turkish** UI, and built-in GitHub Releases updater.
-  - **WASM Live Playground (`playground/`)**: Zero-server browser playground powered by `wasm32-unknown-unknown` (`src/wasm.rs`, `scripts/build_wasm.sh`).
   - **VS Code / Antigravity Extension (`extensions/vscode/`)**: Transpile the active file or selection in-place via `oxide-bridge transpile -`.
 
 ---
@@ -125,20 +124,10 @@ To package directly on Windows (PowerShell):
 .\desktop\windows\build_win.ps1
 ```
 
-### Package Managers & Linux
+### Package Managers
 
 - **macOS (Homebrew)**: Formula template in [`packaging/homebrew/oxidebridge.rb`](packaging/homebrew/oxidebridge.rb)
 - **Windows (Scoop / Winget)**: Manifests in [`packaging/scoop/oxidebridge.json`](packaging/scoop/oxidebridge.json) and [`packaging/winget/`](packaging/winget/)
-- **Linux (`.deb` / `.AppImage`)**: Built by the release workflow (`.github/workflows/release.yml`)
-
-### Browser WASM Playground
-
-Build the zero-dependency `wasm32-unknown-unknown` module and serve `playground/`:
-
-```bash
-bash scripts/build_wasm.sh
-python3 -m http.server -d playground 8080
-```
 
 ### Command-Line Interface (CLI)
 
@@ -177,10 +166,9 @@ OxideBridge/
 ├── Cargo.toml                  # Crate & binary definitions (v1.3.0)
 ├── build.rs                    # Windows icon & version resource embedding
 ├── Makefile                    # Build, test, UI, and packaging targets
-├── .github/workflows/          # Release (macOS/Windows/Linux) & WASM Playground workflows
-├── src/                        # Transpiler engine, IR, passes, config, diff, ffi, sourcemap, wasm, analyzer, server, verifier
+├── .github/workflows/          # Release workflow (macOS & Windows)
+├── src/                        # Transpiler engine, IR, passes, config, diff, ffi, sourcemap, analyzer, server, verifier
 ├── ui/                         # Embedded web studio UI (EN / TR)
-├── playground/                 # Static WebAssembly Live Playground
 ├── extensions/vscode/          # Lightweight VS Code / Antigravity extension
 ├── packaging/                  # Homebrew, Scoop, and Winget manifests
 ├── desktop/
@@ -188,5 +176,5 @@ OxideBridge/
 │   └── windows/                # Windows x64 desktop app & ZIP scripts
 ├── examples/                   # Single-file, STL, v1.3 features, stress-test (v1–v3), and multi-file projects
 ├── tests/                      # Integration & E2E verification tests
-└── scripts/                    # Python E2E suite & WASM build script
+└── scripts/                    # Python E2E verification suite
 ```

@@ -12,23 +12,13 @@ use crate::passes::{cpp_lowering, mutability, normalize};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::path::Path;
-#[cfg(not(target_arch = "wasm32"))]
 use std::time::Instant;
 
-#[cfg(not(target_arch = "wasm32"))]
 fn start_timer() -> Instant {
     Instant::now()
 }
-#[cfg(not(target_arch = "wasm32"))]
 fn elapsed_us(t: Instant) -> u128 {
     t.elapsed().as_micros()
-}
-
-#[cfg(target_arch = "wasm32")]
-fn start_timer() -> () {}
-#[cfg(target_arch = "wasm32")]
-fn elapsed_us(_t: ()) -> u128 {
-    0
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -1800,7 +1800,7 @@ fn test_source_map_diff_and_dependency_graph_api() {
 }
 
 #[test]
-fn test_phase4_cli_pipe_wasm_and_packaging_assets() {
+fn test_phase4_cli_pipe_and_packaging_assets() {
     use std::io::Write;
     use std::process::{Command, Stdio};
 
@@ -1844,34 +1844,11 @@ fn test_phase4_cli_pipe_wasm_and_packaging_assets() {
     let ffi_stdout = String::from_utf8_lossy(&ffi_out.stdout);
     assert!(ffi_stdout.contains("extern \"C\""), "ffi_stdout: {}", ffi_stdout);
 
-    // 3. WASM JSON handlers
-    let t_res = oxide_bridge::wasm::wasm_transpile_str(
-        r#"{"code":"int sq(int n) { return n * n; }","from":"cpp","to":"rust"}"#,
-    );
-    assert_eq!(t_res.get_bool("ok"), Some(true), "t_res: {:?}", t_res);
-    assert!(t_res.get_str("code").unwrap_or("").contains("fn sq"));
-
-    let ir_res = oxide_bridge::wasm::wasm_dump_ir_str(
-        r#"{"code":"int sq(int n) { return n * n; }","from":"cpp"}"#,
-    );
-    assert_eq!(ir_res.get_bool("ok"), Some(true));
-
-    let diff_res = oxide_bridge::wasm::wasm_diff_str(
-        r#"{"code":"int getVal() { return 1; }","from":"cpp","to":"rust","config_a":{"naming_style":"preserve"},"config_b":{"naming_style":"idiomatic"}}"#,
-    );
-    assert_eq!(diff_res.get_bool("ok"), Some(true));
-
-    let ffi_res = oxide_bridge::wasm::wasm_ffi_str(
-        r#"{"code":"int ping(int v);","to":"rust"}"#,
-    );
-    assert_eq!(ffi_res.get_bool("ok"), Some(true));
-
-    // 4. Packaging, playground & VS Code extension assets exist and are non-empty
+    // 3. Packaging & VS Code extension assets exist and are non-empty
     let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
     for rel in [
         "extensions/vscode/package.json",
         "extensions/vscode/extension.js",
-        "playground/index.html",
         "packaging/homebrew/oxidebridge.rb",
         "packaging/scoop/oxidebridge.json",
         "packaging/winget/OxideBridge.OxideBridge.yaml",

@@ -4,48 +4,29 @@ pub mod config;
 pub mod diagnostics;
 pub mod diff;
 pub mod ffi;
-#[cfg(not(target_arch = "wasm32"))]
 pub mod formatter;
 pub mod frontend;
 pub mod ir;
 pub mod json;
 pub mod passes;
 pub mod project;
-#[cfg(not(target_arch = "wasm32"))]
 pub mod server;
 pub mod sourcemap;
-#[cfg(not(target_arch = "wasm32"))]
 pub mod updater;
-#[cfg(not(target_arch = "wasm32"))]
 pub mod verifier;
-pub mod wasm;
 pub mod zip;
 
 use crate::config::{NamingStyle, ProjectConfig};
 use crate::diagnostics::{Language, TranspileError};
 use std::collections::BTreeMap;
 
-#[cfg(not(target_arch = "wasm32"))]
 struct Timer(std::time::Instant);
-#[cfg(not(target_arch = "wasm32"))]
 impl Timer {
     fn start() -> Self {
         Self(std::time::Instant::now())
     }
     fn elapsed_us(&self) -> u128 {
         self.0.elapsed().as_micros()
-    }
-}
-
-#[cfg(target_arch = "wasm32")]
-struct Timer;
-#[cfg(target_arch = "wasm32")]
-impl Timer {
-    fn start() -> Self {
-        Self
-    }
-    fn elapsed_us(&self) -> u128 {
-        0
     }
 }
 

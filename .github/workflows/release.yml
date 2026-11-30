@@ -1,4 +1,4 @@
-name: Build & Release (macOS, Windows & Linux)
+name: Build & Release (macOS & Windows)
 
 on:
   workflow_dispatch:
@@ -53,75 +53,10 @@ jobs:
           name: OxideBridge-Windows-x64
           path: OxideBridge-Windows-x64.zip
 
-  build-linux:
-    name: Linux x64 (.deb & .AppImage)
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
-
-      - name: Run unit & integration tests
-        run: cargo test
-
-      - name: Build release CLI binary
-        run: cargo build --release --bin oxide-bridge
-
-      - name: Package .deb
-        run: |
-          VER=$(grep '^version' Cargo.toml | head -n1 | cut -d'"' -f2)
-          mkdir -p pkg_deb/DEBIAN pkg_deb/usr/local/bin
-          cp target/release/oxide-bridge pkg_deb/usr/local/bin/oxide-bridge
-          chmod 755 pkg_deb/usr/local/bin/oxide-bridge
-          cat > pkg_deb/DEBIAN/control <<EOF
-          Package: oxidebridge
-          Version: ${VER}
-          Section: devel
-          Priority: optional
-          Architecture: amd64
-          Maintainer: OxideBridge <oxidebridge@users.noreply.github.com>
-          Description: Fast bidirectional C++ <-> Rust transpiler & studio
-          EOF
-          dpkg-deb --build pkg_deb "oxidebridge_${VER}_amd64.deb"
-
-      - name: Package .AppImage
-        run: |
-          mkdir -p AppDir/usr/bin
-          cp target/release/oxide-bridge AppDir/usr/bin/oxide-bridge
-          cat > AppDir/AppRun <<'EOF'
-          #!/bin/sh
-          HERE="$(dirname "$(readlink -f "${0}")")"
-          exec "${HERE}/usr/bin/oxide-bridge" "$@"
-          EOF
-          chmod +x AppDir/AppRun
-          cat > AppDir/oxidebridge.desktop <<'EOF'
-          [Desktop Entry]
-          Name=OxideBridge
-          Exec=oxide-bridge
-          Icon=oxidebridge
-          Type=Application
-          Categories=Development;
-          EOF
-          cat > AppDir/oxidebridge.svg <<'EOF'
-          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="12" fill="#e65100"/><text x="32" y="42" font-size="28" text-anchor="middle" fill="#fff">OB</text></svg>
-          EOF
-          curl -fsSL -o appimagetool https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
-          chmod +x appimagetool
-          ARCH=x86_64 ./appimagetool --appimage-extract-and-run AppDir OxideBridge-x86_64.AppImage
-
-      - name: Upload Linux artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: OxideBridge-Linux
-          path: |
-            oxidebridge_*_amd64.deb
-            OxideBridge-x86_64.AppImage
-
   release:
     name: Publish GitHub Release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [build-macos, build-windows, build-linux]
+    needs: [build-macos, build-windows]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
@@ -134,4 +69,3 @@ jobs:
           files: |
             artifacts/OxideBridge-macOS/OxideBridge.dmg
             artifacts/OxideBridge-Windows-x64/OxideBridge-Windows-x64.zip
-            artifacts/OxideBridge-Linux/*

@@ -15,7 +15,7 @@ path = "desktop/windows/main.rs"
 [lib]
 name = "oxide_bridge"
 path = "src/lib.rs"
-crate-type = ["rlib", "staticlib", "cdylib"]
+crate-type = ["rlib", "staticlib"]
 
 [profile.release]
 opt-level = 3
