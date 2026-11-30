@@ -126,6 +126,7 @@ pub struct FunctionDef {
     pub is_virtual: bool,
     pub is_override: bool,
     pub template_params: Vec<String>,
+    pub lifetime_params: Vec<String>,
     pub is_variadic: bool,
     pub is_c_variadic: bool,
     pub is_coroutine: bool,
@@ -180,6 +181,9 @@ pub enum Type {
     RValRef(Box<Type>),
     RawPtr { inner: Box<Type>, mutable: bool },
     StaticStr,
+    StrSlice { lifetime: Option<String> },
+    Slice { inner: Box<Type>, mutable: bool, lifetime: Option<String> },
+    Cow { inner: Box<Type>, lifetime: Option<String> },
     FnPtr { params: Vec<Type>, ret: Box<Type> },
     FnType { params: Vec<Type>, ret: Box<Type> },
     Array(Box<Type>, Option<usize>),
@@ -346,8 +350,15 @@ pub enum Stmt {
     Throw(Expr),
     TryCatch {
         try_body: Vec<Stmt>,
+        catch_type: Option<String>,
         catch_var: Option<String>,
         catch_body: Vec<Stmt>,
+        extra_catches: Vec<CatchClause>,
+    },
+    TryResultMatch {
+        try_body: Vec<Stmt>,
+        early_ret_ty: Option<Type>,
+        catches: Vec<CatchClause>,
     },
     IfLetDowncast {
         var: String,
@@ -410,6 +421,13 @@ pub enum Stmt {
         left: Expr,
         right: Expr,
     },
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct CatchClause {
+    pub ty: Option<String>,
+    pub var: Option<String>,
+    pub body: Vec<Stmt>,
 }
 
 #[derive(Debug, Clone, PartialEq)]

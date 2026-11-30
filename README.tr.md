@@ -10,9 +10,12 @@ Tek dosya **C++ ↔ Rust** çevirisinin yanı sıra **çift yönlü çoklu dosya
 
 ## Özellikler
 
-- **Sıfır Harici Bağımlılık**: Dönüştürücü motoru, `oxidebridge.toml` ayrıştırıcısı, diff motoru, gömülü HTTP/JSON sunucusu ve ZIP arşivleyici yalnızca Rust `std` ile yazılmıştır.
+- **Sıfır Harici Bağımlılık**: Dönüştürücü motoru, `oxidebridge.toml` / `compile_commands.json` / `CMakeLists.txt` ayrıştırıcıları, auto-heal döngüsü, geçiş denetleyicisi, hibrit üretici, diff motoru, gömülü HTTP/JSON sunucusu ve ZIP arşivleyici yalnızca Rust `std` ile yazılmıştır.
 - **Çift Yönlü Dönüşüm (C++ ↔ Rust)**:
   - **C++20 → Rust**: Sınıflar, kalıtım, `virtual`/`override`, CRTP şablonları, operatör aşırı yükleme, akıllı işaretçiler (`unique_ptr`, `shared_ptr`), lambdalar, STL konteyner/algoritmaları (`vector`, `map`, `set`, `unordered_set`, `deque`, `stack`, `priority_queue`, `optional`, `variant`, `tuple`, `ostringstream`), korutinler (`co_yield`), C variadic argümanlar ve otomatik `mut` çıkarımı.
+  - **İstisna (`try / catch / throw`) ↔ `Result<T, OxideError>`**: C++ `try / catch / throw` bloklarını (`std::runtime_error`, `std::invalid_argument`, `std::out_of_range`, `std::logic_error` ve özel hata sınıfları) otomatik olarak `enum OxideError`, `Result<T, OxideError>`, `?` yayılımı ve `match` kollarına çevirir. İsteğe bağlı `--cpp-exceptions` bayrağı Rust `Result<T, E>` / `?` akışını C++ `try / catch` / `throw` bloklarına dönüştürür.
+  - **Sıfır Kopyalama ve Ömür Çıkarımı (`&str`, `&[T]`, `Cow<'a, str>`)**: Salt okunur `const std::string&`, `std::string_view`, `const std::vector<T>&` ve `std::span<const T>` parametrelerini analiz ederek gereksiz klonlama yerine `&str`, `&[T]`, `'a` ömrü ve `Cow<'a, str>` üretir.
+  - **CMake ve `compile_commands.json` Ön-İşlemcisi**: Proje kökündeki `compile_commands.json` ve `CMakeLists.txt` dosyalarından `-D` makro tanımlarını ve `-I` başlık yollarını (`include_directories`, `target_include_directories`, `add_compile_definitions`) otomatik okuyup `#if` / `#elif` direktiflerini değerlendirir.
   - **Rust → C++17 / C++20 / C++23**: `Result<T, E>` ve `?` hata yayılımı, özyinelemeli `Box<T>` yapıları, jenerik `struct`/`impl`/`fn` şablonları, `closure` ve `fn(...)` işaretçileri, `BTreeSet` / `HashSet` / `VecDeque` / `BinaryHeap` / `BTreeMap`, `struct` enum varyantları, `match` guard'ları, aralık desenleri, sarmalayan (wrapping) bit işlemleri ve `type` takma adları (seçilebilir hedef C++ standardı ile).
   - **Eşzamanlılık ve Birim Testleri**: `std::thread`, `std::mutex`, `std::lock_guard`, `std::unique_lock`, `std::atomic<T>` ↔ `std::thread::spawn`, `Arc<Mutex<T>>`, `Atomic*` eşlemesi; GoogleTest/Catch2 (`TEST`, `TEST_CASE`, `EXPECT_*`, `ASSERT_*`, `REQUIRE`) ↔ Rust `#[cfg(test)]` / `#[test]` / `assert*!` dönüşümü.
   - **Proje Yapılandırması (`oxidebridge.toml`) ve İdiyomatik İsimlendirme (`--idiomatic-names`)**: Proje kökündeki `oxidebridge.toml` dosyasını (`cpp_std`, `strict_safe_rust`, `naming_style`, `ignore_dirs`, `[type_mappings]`) otomatik okur; `--idiomatic-names` ile `camelCase` ↔ `snake_case`, `SCREAMING_SNAKE_CASE`, `UpperCamelCase` dönüşümünü tek/çoklu dosyada tutarlı uygular.
@@ -21,14 +24,19 @@ Tek dosya **C++ ↔ Rust** çevirisinin yanı sıra **çift yönlü çoklu dosya
   - **C++ → Rust Crate**: Yerel `#include "..."` grafiği, `#ifndef` / `#pragma once` guard, forward declaration ve döngüsel bağımlılık (`entity.h` ↔ `scene.h`) desteği. Her `.cpp` dosyasını ayrı bir Rust modülüne ayırır, `static` fonksiyonları izole eder ve `extern` global / `inline` yardımcıları `src/common.rs` içinde toplar.
   - **Rust → CMake C++ Projesi**: Çoklu dosya Rust projelerini (`Cargo.toml`, `src/*.rs`) ve `mod` / `use` bağımlılıklarını çözümleyerek `CMakeLists.txt`, `include/oxide_common.h`, `include/oxide_mods/<modül>.h` ve `src/<modül>.cpp` dosyalarını üretir.
   - Her iki yön de klasör seçimi, sürükle-bırak ve tek tıkla **ZIP** dışa aktarmayı destekler.
-- **Gelişmiş Eşdeğerlik Doğrulama (`--verify`, `--inputs`, `--fuzz-bounds`, `--sanitizers`)**:
+- **Gelişmiş Eşdeğerlik Doğrulama ve Otomatik Onarım (`--verify`, `--auto-heal`, `--inputs`, `--fuzz-bounds`, `--sanitizers`)**:
   - Kaynak ve hedef kodu `clang++`/`g++` ve `rustc` ile derleyip `stdout` ile çıkış kodlarını karşılaştırır; derleme/çalışma süresi (`µs`) ve ikili dosya boyutunu kıyaslar.
+  - **`--auto-heal`**: Doğrulama hatasında `rustc` / `clang++` `stderr` çıktısını ayrıştırır; yaygın ödünç alma, ömür, `mut` ve sayısal dönüşüm hataları için deterministik düzeltmeleri (en fazla 3 deneme) uygular ve yapılan onarımları CLI ile arayüzde özetler.
+  - **`--git-diff [ref]`**: `batch` ve `verify` komutlarında yalnızca değişen `.cpp`/`.h`/`.rs` dosyalarını (ve değişen başlıklara bağlı modülleri) artımlı olarak yeniden dönüştürür.
   - `--inputs <dosya>` ile çoklu `stdin` senaryolarını, `--fuzz-bounds` ile sınır değerleri (`0`, `-1`, `1`, `INT_MAX`, `INT_MIN`, boş girdi), `--sanitizers` ile C++ ASan/UBSan ve opsiyonel `cargo miri` kontrollerini çalıştırır.
+- **Geçiş Denetimi ve Kademeli Hibrit Projeler (`audit`, `hybrid`)**:
+  - **`oxide-bridge audit <yol>`**: Dönüştürmeden önce C++ veya Rust klasörünü tarar; dosya başına `0–100` uyumluluk skoru, tahmini zorluk (Düşük/Orta/Yüksek) ve riskli yapıları (makrolar, template metaprogramming, işaretçi aritmetiği, `unsafe`) CLI tablosu, `--json` ve Stüdyo **Denetim** sekmesinde raporlar.
+  - **`oxide-bridge hybrid <proje> --convert <modüller>`**: Seçilen `.cpp`/`.h` modüllerini Rust `staticlib`'e dönüştürür, kalan C++ modülleriyle `extern "C"` FFI köprü başlıklarını otomatik üretir ve ortak `Cargo.toml` + `CMakeLists.txt` oluşturur.
 - **Kalite Puanlama, Quick-Fix ve Biçimlendirme**:
   - **Güvenlik ve Modernlik Analizörü**: `A+`–`D` kalite puanının yanında gereksiz `.clone()`, ham işaretçi döngüleri ve `unsafe` blokları için tek tıkla uygulanabilir **Quick-Fix** önerileri sunar.
   - **Kod Biçimlendirme**: Sistemde mevcutsa `rustfmt` ve `clang-format` ile tek tıkla veya otomatik biçimlendirme yapar.
 - **Etkileşimli Stüdyo**:
-  - **Çift Panelli Stüdyo**: Canlı Mod, Tek/Çoklu Dosya modu, **Satır Eşleme (Source Map)** ile çift yönlü vurgulama (`Kaynak ↔ Hedef ↔ IR İnceleyici`), saf SVG **Etkileşimli Bağımlılık Grafiği** (döngüsel bağımlılık vurgulu), **Ayarlar Arası Diff** görünümü, Koyu/Açık tema, **İngilizce / Türkçe** arayüz ve GitHub Releases güncelleyici.
+  - **Çift Panelli Stüdyo**: Canlı Mod, Tek/Çoklu Dosya modu, **Satır Eşleme (Source Map)** ile çift yönlü vurgulama (`Kaynak ↔ Hedef ↔ IR İnceleyici`), **Açıklama Modu (Explain)** (hedef satırlarda `&str`, `Result`, `Arc<Mutex<T>>` gibi kararları EN/TR baloncuklarla açıklar), **Denetim (Audit)** sekmesi, **Kıyaslama ve Örnek Gezgini** (C++ vs Rust derleme süresi, çalışma süresi ve ikili boyutu saf SVG yatay çubuk grafiklerle kıyaslar), saf SVG **Etkileşimli Bağımlılık Grafiği** (döngüsel bağımlılık vurgulu), **Ayarlar Arası Diff** görünümü, Koyu/Açık tema, **İngilizce / Türkçe** arayüz ve GitHub Releases güncelleyici.
 
 ---
 
@@ -137,17 +145,24 @@ Windows üzerinde doğrudan paketlemek için (PowerShell):
 # Pipe stdin -> stdout (loglar stderr'e yazılır)
 cat examples/cpp_to_rust/01_basics_and_math.cpp | ./target/release/oxide-bridge transpile - --from cpp --to rust
 
-# Eşdeğerlik, sınır değer taraması (--fuzz-bounds) ve sanitizer doğrulaması
-./target/release/oxide-bridge verify examples/v1_3_features/stdin_calc.cpp --fuzz-bounds --sanitizers
-./target/release/oxide-bridge transpile examples/rust_to_cpp/01_basics_and_math.rs -o out.cpp --verify
+# Eşdeğerlik, otomatik onarım (--auto-heal), sınır taraması ve sanitizer doğrulaması
+./target/release/oxide-bridge verify examples/v1_3_features/stdin_calc.cpp --fuzz-bounds --sanitizers --auto-heal
+./target/release/oxide-bridge transpile examples/rust_to_cpp/01_basics_and_math.rs -o out.cpp --verify --cpp-exceptions
+
+# Geçiş hazırlık ve risk denetimi (tablo veya --json)
+./target/release/oxide-bridge audit examples/v1_4_features
+./target/release/oxide-bridge audit examples/v1_4_features --json
+
+# Kademeli hibrit C++ + Rust proje üretimi
+./target/release/oxide-bridge hybrid examples/v1_4_features/hybrid_calc --convert math_core -o generated/hybrid_calc
 
 # FFI bağlayıcı üretimi (C++ .h <-> Rust #[repr(C)] / extern "C")
 ./target/release/oxide-bridge ffi examples/v1_3_features/ffi_bridge.h --to rust -o ffi_wrapper.rs
 ./target/release/oxide-bridge ffi examples/v1_3_features/ffi_exports.rs --to h -o ffi_exports.h
 
-# Toplu klasör çevirisi (--cpp-std c++17|c++20|c++23 destekli)
+# Toplu klasör çevirisi ve git-diff artımlı mod
 ./target/release/oxide-bridge batch examples/rust_to_cpp generated/cpp --to cpp --cpp-std c++20 --verify
-./target/release/oxide-bridge batch examples/cpp_to_rust generated/rust --to rust --verify
+./target/release/oxide-bridge batch examples/cpp_to_rust generated/rust --to rust --git-diff HEAD~1 --verify
 
 # Dosya veya klasör değişikliklerini izleyip otomatik dönüştürme
 ./target/release/oxide-bridge watch examples/cpp_to_rust/01_basics_and_math.cpp out.rs --to rust --verify
@@ -162,17 +177,17 @@ cat examples/cpp_to_rust/01_basics_and_math.cpp | ./target/release/oxide-bridge 
 
 ```text
 OxideBridge/
-├── Cargo.toml                  # Paket ve ikili dosya tanımları (v1.3.4)
+├── Cargo.toml                  # Paket ve ikili dosya tanımları (v1.4.0)
 ├── build.rs                    # Windows simge ve sürüm kaynağı gömme
 ├── Makefile                    # Derleme, test ve paketleme hedefleri
 ├── .github/workflows/          # Release iş akışı (macOS & Windows)
-├── src/                        # Dönüştürücü motoru, IR, geçişler, config, diff, ffi, sourcemap, analizör, sunucu, doğrulayıcı
-├── ui/                         # Gömülü web arayüzü (EN / TR)
+├── src/                        # Motor, IR, geçişler (exceptions, lifetimes), build_meta, auto_heal, audit, hybrid, git_diff, explain, sunucu, doğrulayıcı
+├── ui/                         # Gömülü web arayüzü (EN / TR, Denetim, Açıklama, Kıyaslama Gezgini)
 ├── packaging/                  # Homebrew, Scoop ve Winget manifestleri
 ├── desktop/
 │   ├── macos/                  # macOS WKWebView uygulaması ve DMG betikleri
 │   └── windows/                # Windows x64 masaüstü uygulaması ve ZIP betikleri
-├── examples/                   # Tek dosya, STL, v1.3 özellikleri, stres testi (v1–v3) ve çoklu dosya projeleri
+├── examples/                   # Tek dosya, STL, v1.3 ve v1.4 özellikleri, stres testi (v1–v3) ve çoklu dosya projeleri
 ├── tests/                      # Entegrasyon ve uçtan uca doğrulama testleri
 └── scripts/                    # Python E2E doğrulama betiği
 ```

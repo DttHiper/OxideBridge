@@ -257,6 +257,7 @@ pub fn lower_cpp_for_rust_with_structs(
                     is_virtual: false,
                     is_override: false,
                     template_params: Vec::new(),
+                    lifetime_params: Vec::new(),
                     is_variadic: false,
                     is_c_variadic: false,
                     is_coroutine: false,

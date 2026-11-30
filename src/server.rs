@@ -1,4 +1,6 @@
 use crate::analyzer::{analyze_code, analyze_project_files, apply_quick_fix, QualityReport};
+use crate::audit::{audit_code, audit_path, audit_project_files, audit_report_to_json, ProjectAuditReport};
+use crate::auto_heal::verify_with_auto_heal;
 use crate::config::{discover_config, NamingStyle};
 use crate::diagnostics::Language;
 use crate::diff::compute_line_diff;
@@ -10,7 +12,7 @@ use crate::project::{
     transpile_cpp_project, transpile_cpp_project_with_options, transpile_rust_project,
     transpile_rust_project_with_options, ProjectAnalysis, ProjectFile,
 };
-use crate::sourcemap::{IrNodeView, SourceMapEntry};
+use crate::sourcemap::{ExplanationEntry, IrNodeView, SourceMapEntry};
 use crate::{dump_ir_with_nodes, ffi, transpile, transpile_with_config, updater, verifier, zip, TranspileOptions};
 pub use crate::updater::is_newer_semver;
 use std::ffi::CStr;
@@ -257,6 +259,8 @@ pub fn handle_request_bytes(raw: &[u8]) -> Vec<u8> {
         ("GET", "/api/project-example") => handle_get_project_example(query),
         ("POST", "/api/transpile") => handle_transpile(body),
         ("POST", "/api/verify") => handle_verify(body),
+        ("POST", "/api/benchmark") => handle_benchmark(body),
+        ("POST", "/api/audit") => handle_audit(body),
         ("POST", "/api/format") => handle_format(body),
         ("POST", "/api/transpile-project") => handle_transpile_project(body),
         ("POST", "/api/verify-project") => handle_verify_project(body),
@@ -274,24 +278,75 @@ pub fn handle_request_bytes(raw: &[u8]) -> Vec<u8> {
 
 fn handle_list_examples() -> Vec<u8> {
     let mut items = Vec::new();
-    collect_examples("examples/cpp_to_rust", "cpp", "rust", &mut items);
-    collect_examples("examples/cpp_stress_tests", "cpp", "rust", &mut items);
-    collect_examples("examples/cpp_stress_tests_v2", "cpp", "rust", &mut items);
-    collect_examples("examples/cpp_stress_tests_v3", "cpp", "rust", &mut items);
-    collect_examples("examples/cpp_edge_cases", "cpp", "rust", &mut items);
-    collect_examples("examples/cpp_advanced_stdlib", "cpp", "rust", &mut items);
-    collect_examples("examples/rust_to_cpp", "rust", "cpp", &mut items);
-    collect_examples("examples/rust_edge_cases", "rust", "cpp", &mut items);
-    collect_examples("examples/rust_advanced_stdlib", "rust", "cpp", &mut items);
-    collect_examples("examples/rust_stress_tests", "rust", "cpp", &mut items);
+    let mut categories = Vec::new();
+
+    let single_specs: &[(&str, &str, &str, &str, &str, &str)] = &[
+        ("basics", "Basics & Control Flow", "Temel & Kontrol Akışı", "examples/cpp_to_rust", "cpp", "rust"),
+        ("basics_rs", "Rust → C++20 Basics", "Rust → C++20 Temelleri", "examples/rust_to_cpp", "rust", "cpp"),
+        ("stl", "C++ STL Containers & Algorithms", "C++ STL Konteyner & Algoritmalar", "examples/cpp_advanced_stdlib", "cpp", "rust"),
+        ("stl_rs", "Rust Advanced Stdlib", "Rust İleri Standart Kütüphane", "examples/rust_advanced_stdlib", "rust", "cpp"),
+        ("edge", "Edge Cases (C++ → Rust)", "Uç Durumlar (C++ → Rust)", "examples/cpp_edge_cases", "cpp", "rust"),
+        ("edge_rs", "Edge Cases (Rust → C++20)", "Uç Durumlar (Rust → C++20)", "examples/rust_edge_cases", "rust", "cpp"),
+        ("v1_3", "v1.3 Features (Concurrency, FFI, Tests)", "v1.3 Özellikleri (Eşzamanlılık, FFI, Test)", "examples/v1_3_features", "cpp", "rust"),
+        ("v1_4", "v1.4 Features (Exceptions, Zero-Copy, CMake)", "v1.4 Özellikleri (İstisnalar, Sıfır Kopya, CMake)", "examples/v1_4_features", "cpp", "rust"),
+        ("stress_v1", "Stress Tests v1 (C++)", "Stres Testleri v1 (C++)", "examples/cpp_stress_tests", "cpp", "rust"),
+        ("stress_v2", "Stress Tests v2 (C++)", "Stres Testleri v2 (C++)", "examples/cpp_stress_tests_v2", "cpp", "rust"),
+        ("stress_v3", "Stress Tests v3 (C++)", "Stres Testleri v3 (C++)", "examples/cpp_stress_tests_v3", "cpp", "rust"),
+        ("stress_rs", "Stress Tests (Rust)", "Stres Testleri (Rust)", "examples/rust_stress_tests", "rust", "cpp"),
+    ];
+
+    for (cat_id, label_en, label_tr, dir, default_from, default_to) in single_specs {
+        let mut cat_items = Vec::new();
+        collect_examples_auto(dir, default_from, default_to, &mut cat_items);
+        items.extend(cat_items.clone());
+        if !cat_items.is_empty() {
+            categories.push(JsonValue::Object(vec![
+                ("id".into(), JsonValue::Str((*cat_id).into())),
+                ("label_en".into(), JsonValue::Str((*label_en).into())),
+                ("label_tr".into(), JsonValue::Str((*label_tr).into())),
+                ("kind".into(), JsonValue::Str("single".into())),
+                ("items".into(), JsonValue::Array(cat_items)),
+            ]));
+        }
+    }
+
+    let mut proj_items = Vec::new();
+    for (name, dir, from, to) in [
+        ("cpp_multifile_project", "examples/cpp_multifile_project", "cpp", "rust"),
+        ("cpp_multifile_mini_engine", "examples/cpp_multifile_mini_engine", "cpp", "rust"),
+        ("rust_multifile_project", "examples/rust_multifile_project", "rust", "cpp"),
+        ("rust_multifile_vm", "examples/rust_multifile_vm", "rust", "cpp"),
+    ] {
+        let resolved = resolve_read_path(Path::new(dir));
+        if resolved.is_dir() {
+            proj_items.push(JsonValue::Object(vec![
+                ("name".into(), JsonValue::Str(name.into())),
+                ("path".into(), JsonValue::Str(dir.into())),
+                ("from".into(), JsonValue::Str(from.into())),
+                ("to".into(), JsonValue::Str(to.into())),
+                ("kind".into(), JsonValue::Str("project".into())),
+            ]));
+        }
+    }
+    if !proj_items.is_empty() {
+        categories.push(JsonValue::Object(vec![
+            ("id".into(), JsonValue::Str("multifile".into())),
+            ("label_en".into(), JsonValue::Str("Multi-File Projects".into())),
+            ("label_tr".into(), JsonValue::Str("Çoklu Dosya Projeleri".into())),
+            ("kind".into(), JsonValue::Str("project".into())),
+            ("items".into(), JsonValue::Array(proj_items)),
+        ]));
+    }
+
     let obj = JsonValue::Object(vec![
         ("ok".into(), JsonValue::Bool(true)),
         ("examples".into(), JsonValue::Array(items)),
+        ("categories".into(), JsonValue::Array(categories)),
     ]);
     json_response(200, obj)
 }
 
-fn collect_examples(dir: &str, from: &str, to: &str, out: &mut Vec<JsonValue>) {
+fn collect_examples_auto(dir: &str, default_from: &str, default_to: &str, out: &mut Vec<JsonValue>) {
     let resolved_dir = resolve_read_path(Path::new(dir));
     let Ok(rd) = fs::read_dir(&resolved_dir) else {
         return;
@@ -302,6 +357,19 @@ fn collect_examples(dir: &str, from: &str, to: &str, out: &mut Vec<JsonValue>) {
         if !p.is_file() {
             continue;
         }
+        let ext = p
+            .extension()
+            .and_then(|e| e.to_str())
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        if !matches!(ext.as_str(), "cpp" | "cc" | "cxx" | "c" | "rs" | "h" | "hpp") {
+            continue;
+        }
+        let (from, to) = match ext.as_str() {
+            "rs" => ("rust", "cpp"),
+            "cpp" | "cc" | "cxx" | "c" | "h" | "hpp" => ("cpp", "rust"),
+            _ => (default_from, default_to),
+        };
         let name = p
             .file_name()
             .and_then(|s| s.to_str())
@@ -313,6 +381,7 @@ fn collect_examples(dir: &str, from: &str, to: &str, out: &mut Vec<JsonValue>) {
             ("path".into(), JsonValue::Str(rel)),
             ("from".into(), JsonValue::Str(from.into())),
             ("to".into(), JsonValue::Str(to.into())),
+            ("kind".into(), JsonValue::Str("single".into())),
         ]));
     }
 }
@@ -520,6 +589,9 @@ fn build_opts_from_json(json: &JsonValue) -> TranspileOptions {
     if let Some(ns) = json.get_str("naming_style").and_then(NamingStyle::from_str_name) {
         opts.naming_style = ns;
     }
+    if let Some(ce) = json.get_bool("cpp_exceptions") {
+        opts.cpp_exceptions = ce;
+    }
     opts
 }
 
@@ -536,6 +608,25 @@ fn source_map_to_json(entries: &[SourceMapEntry]) -> JsonValue {
                     ("src_end_line".into(), JsonValue::Number(e.src_end_line as f64)),
                     ("dst_start_line".into(), JsonValue::Number(e.dst_start_line as f64)),
                     ("dst_end_line".into(), JsonValue::Number(e.dst_end_line as f64)),
+                ])
+            })
+            .collect(),
+    )
+}
+
+fn explanations_to_json(entries: &[ExplanationEntry]) -> JsonValue {
+    JsonValue::Array(
+        entries
+            .iter()
+            .map(|e| {
+                JsonValue::Object(vec![
+                    ("target_line_start".into(), JsonValue::Number(e.target_line_start as f64)),
+                    ("target_line_end".into(), JsonValue::Number(e.target_line_end as f64)),
+                    ("category".into(), JsonValue::Str(e.category.clone())),
+                    ("title_en".into(), JsonValue::Str(e.title_en.clone())),
+                    ("title_tr".into(), JsonValue::Str(e.title_tr.clone())),
+                    ("reason_en".into(), JsonValue::Str(e.reason_en.clone())),
+                    ("reason_tr".into(), JsonValue::Str(e.reason_tr.clone())),
                 ])
             })
             .collect(),
@@ -603,6 +694,7 @@ fn handle_transpile(body: &[u8]) -> Vec<u8> {
                     ("quality".into(), quality_to_json(&quality)),
                     ("source_map".into(), source_map_to_json(&res.source_map)),
                     ("ir_nodes".into(), ir_nodes_to_json(&res.ir_nodes)),
+                    ("explanations".into(), explanations_to_json(&res.explanations)),
                 ]),
             )
         }
@@ -634,6 +726,7 @@ fn handle_verify(body: &[u8]) -> Vec<u8> {
 
     let fuzz_bounds = json.get_bool("fuzz_bounds").unwrap_or(false);
     let sanitizers = json.get_bool("sanitizers").unwrap_or(false);
+    let auto_heal = json.get_bool("auto_heal").unwrap_or(false);
     let mut inputs = Vec::new();
     if let Some(arr) = json.get_array("inputs") {
         for (idx, item) in arr.iter().enumerate() {
@@ -653,9 +746,16 @@ fn handle_verify(body: &[u8]) -> Vec<u8> {
         inputs,
         fuzz_bounds,
         sanitizers,
+        ..verifier::VerifyOptions::default()
     };
-    let rep = verifier::verify_equivalence_with_options(code, from, &res.code, to, &vopts);
-    let quality = analyze_code(&res.code, to, strict_safe);
+    let (final_code, healed, heal_attempts, heal_actions, rep) = if auto_heal {
+        let heal = verify_with_auto_heal(code, from, &res.code, to, &vopts, 3);
+        (heal.code, heal.healed, heal.attempts, heal.actions, heal.report)
+    } else {
+        let r = verifier::verify_equivalence_with_options(code, from, &res.code, to, &vopts);
+        (res.code.clone(), false, 0usize, Vec::new(), r)
+    };
+    let quality = analyze_code(&final_code, to, strict_safe);
     let stats = JsonValue::Object(vec![
         ("parse_us".into(), JsonValue::Number(res.stats.parse_us as f64)),
         ("pass_us".into(), JsonValue::Number(res.stats.pass_us as f64)),
@@ -663,17 +763,236 @@ fn handle_verify(body: &[u8]) -> Vec<u8> {
         ("total_us".into(), JsonValue::Number(res.stats.total_us as f64)),
         ("ir_items".into(), JsonValue::Number(res.stats.ir_items as f64)),
     ]);
+    let heal_actions_json = JsonValue::Array(
+        heal_actions
+            .iter()
+            .map(|a| {
+                JsonValue::Object(vec![
+                    ("attempt".into(), JsonValue::Number(a.attempt as f64)),
+                    ("rule_id".into(), JsonValue::Str(a.rule_id.clone())),
+                    (
+                        "line".into(),
+                        a.line.map(|n| JsonValue::Number(n as f64)).unwrap_or(JsonValue::Null),
+                    ),
+                    ("description_en".into(), JsonValue::Str(a.description_en.clone())),
+                    ("description_tr".into(), JsonValue::Str(a.description_tr.clone())),
+                ])
+            })
+            .collect(),
+    );
 
     json_response(
         200,
         JsonValue::Object(vec![
             ("ok".into(), JsonValue::Bool(true)),
-            ("transpiled_code".into(), JsonValue::Str(res.code)),
+            ("transpiled_code".into(), JsonValue::Str(final_code)),
+            ("healed".into(), JsonValue::Bool(healed)),
+            ("heal_attempts".into(), JsonValue::Number(heal_attempts as f64)),
+            ("heal_actions".into(), heal_actions_json),
             ("stats".into(), stats),
             ("verify".into(), verify_to_json(&rep)),
             ("quality".into(), quality_to_json(&quality)),
         ]),
     )
+}
+
+fn handle_benchmark(body: &[u8]) -> Vec<u8> {
+    let json = match parse_body_json(body) {
+        Ok(v) => v,
+        Err(resp) => return resp,
+    };
+    let mut opts = build_opts_from_json(&json);
+
+    let (name, from, to, transpile_us, rep) = if let Some(raw_path) =
+        json.get_str("path").filter(|s| !s.trim().is_empty())
+    {
+        let Some(safe_path) = sanitize_relative_path(raw_path.trim()) else {
+            return json_response(403, err_json("Invalid or unsafe path"));
+        };
+        let actual = resolve_read_path(&safe_path);
+        let disp_name = safe_path
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or("example")
+            .to_string();
+
+        if actual.is_dir() {
+            if is_multifile_cpp_dir(&actual) {
+                let mut cpp_files = Vec::new();
+                collect_project_dir_files(&actual, &actual, &mut cpp_files);
+                let res = match transpile_cpp_project_with_options(&disp_name, &cpp_files, &opts) {
+                    Ok(r) => r,
+                    Err(e) => return json_response(200, err_json(e.to_string())),
+                };
+                let r = verifier::verify_cpp_project_equivalence_with_std(
+                    &cpp_files,
+                    &res.files,
+                    Some(&opts.cpp_std),
+                );
+                (disp_name, Language::Cpp, Language::Rust, res.total_us, r)
+            } else if is_multifile_rust_dir(&actual) {
+                let mut rs_files = Vec::new();
+                collect_rust_project_dir_files(&actual, &actual, &mut rs_files);
+                let res = match transpile_rust_project_with_options(&disp_name, &rs_files, &opts) {
+                    Ok(r) => r,
+                    Err(e) => return json_response(200, err_json(e.to_string())),
+                };
+                let r = verifier::verify_rust_project_equivalence(
+                    &rs_files,
+                    &res.files,
+                    Some(&opts.cpp_std),
+                );
+                (disp_name, Language::Rust, Language::Cpp, res.total_us, r)
+            } else {
+                return json_response(200, err_json("Directory is not a supported multi-file project"));
+            }
+        } else {
+            let code = match fs::read_to_string(&actual) {
+                Ok(c) => c,
+                Err(e) => return json_response(404, err_json(format!("Cannot read file: {}", e))),
+            };
+            let from_lang = safe_path
+                .extension()
+                .and_then(|e| e.to_str())
+                .and_then(Language::from_extension)
+                .unwrap_or(Language::Cpp);
+            let to_lang = from_lang.opposite();
+            if from_lang == Language::Cpp {
+                let bctx = crate::build_meta::discover_build_context(&actual);
+                if !bctx.is_empty() {
+                    opts.preproc_defines = bctx.defines_for_file(&actual);
+                    opts.include_dirs = bctx.includes_for_file(&actual);
+                }
+            }
+            let res = match transpile_with_config(&code, from_lang, to_lang, &opts) {
+                Ok(r) => r,
+                Err(e) => return json_response(200, err_json(e.to_string())),
+            };
+            let vopts = verifier::VerifyOptions {
+                cpp_std: Some(opts.cpp_std.clone()),
+                cpp_defines: opts.preproc_defines.clone(),
+                cpp_include_dirs: opts.include_dirs.clone(),
+                ..Default::default()
+            };
+            let r = verifier::verify_equivalence_with_options(&code, from_lang, &res.code, to_lang, &vopts);
+            (disp_name, from_lang, to_lang, res.stats.total_us, r)
+        }
+    } else {
+        let code = json.get_str("code").unwrap_or("");
+        let from_lang = json
+            .get_str("from")
+            .and_then(Language::from_str_name)
+            .unwrap_or(Language::Cpp);
+        let to_lang = json
+            .get_str("to")
+            .and_then(Language::from_str_name)
+            .unwrap_or_else(|| from_lang.opposite());
+        let res = match transpile_with_config(code, from_lang, to_lang, &opts) {
+            Ok(r) => r,
+            Err(e) => return json_response(200, err_json(e.to_string())),
+        };
+        let vopts = verifier::VerifyOptions {
+            cpp_std: Some(opts.cpp_std.clone()),
+            ..Default::default()
+        };
+        let r = verifier::verify_equivalence_with_options(code, from_lang, &res.code, to_lang, &vopts);
+        ("editor".to_string(), from_lang, to_lang, res.stats.total_us, r)
+    };
+
+    let (cpp_compile_ms, rust_compile_ms, cpp_run_us, rust_run_us, cpp_bin_bytes, rust_bin_bytes) =
+        if from == Language::Cpp {
+            (
+                rep.orig_compile_ms,
+                rep.target_compile_ms,
+                rep.orig_run_us,
+                rep.target_run_us,
+                rep.orig_bin_bytes,
+                rep.target_bin_bytes,
+            )
+        } else {
+            (
+                rep.target_compile_ms,
+                rep.orig_compile_ms,
+                rep.target_run_us,
+                rep.orig_run_us,
+                rep.target_bin_bytes,
+                rep.orig_bin_bytes,
+            )
+        };
+
+    json_response(
+        200,
+        JsonValue::Object(vec![
+            ("ok".into(), JsonValue::Bool(true)),
+            ("name".into(), JsonValue::Str(name)),
+            ("from".into(), JsonValue::Str(lang_key(from).into())),
+            ("to".into(), JsonValue::Str(lang_key(to).into())),
+            ("verified".into(), JsonValue::Bool(rep.success)),
+            ("transpile_us".into(), JsonValue::Number(transpile_us as f64)),
+            ("cpp_compile_ms".into(), JsonValue::Number(cpp_compile_ms as f64)),
+            ("rust_compile_ms".into(), JsonValue::Number(rust_compile_ms as f64)),
+            ("cpp_run_us".into(), JsonValue::Number(cpp_run_us as f64)),
+            ("rust_run_us".into(), JsonValue::Number(rust_run_us as f64)),
+            ("cpp_bin_bytes".into(), JsonValue::Number(cpp_bin_bytes as f64)),
+            ("rust_bin_bytes".into(), JsonValue::Number(rust_bin_bytes as f64)),
+            ("cpp_bin_kb".into(), JsonValue::Number(((cpp_bin_bytes as f64) / 1024.0 * 10.0).round() / 10.0)),
+            ("rust_bin_kb".into(), JsonValue::Number(((rust_bin_bytes as f64) / 1024.0 * 10.0).round() / 10.0)),
+            (
+                "error".into(),
+                match rep.error {
+                    Some(e) => JsonValue::Str(e),
+                    None => JsonValue::Null,
+                },
+            ),
+        ]),
+    )
+}
+
+fn handle_audit(body: &[u8]) -> Vec<u8> {
+    let json = match parse_body_json(body) {
+        Ok(v) => v,
+        Err(resp) => return resp,
+    };
+
+    if let Some(raw_path) = json.get_str("path").filter(|s| !s.trim().is_empty()) {
+        let resolved = resolve_read_path(Path::new(raw_path.trim()));
+        let (cfg, _) = discover_config(Some(&resolved));
+        return match audit_path(&resolved, &cfg.ignore_dirs) {
+            Ok(rep) => json_response(200, audit_report_to_json(&rep)),
+            Err(e) => json_response(200, err_json(e)),
+        };
+    }
+
+    let proj_files = parse_project_files(&json);
+    if !proj_files.is_empty() {
+        let root = json.get_str("project_name").unwrap_or("project");
+        let rep = audit_project_files(root, &proj_files);
+        return json_response(200, audit_report_to_json(&rep));
+    }
+
+    let code = json.get_str("code").unwrap_or("");
+    let from = json
+        .get_str("from")
+        .and_then(Language::from_str_name)
+        .unwrap_or(Language::Cpp);
+    let file_name = if from == Language::Cpp {
+        "editor.cpp"
+    } else {
+        "editor.rs"
+    };
+    let frep = audit_code(file_name, code, from);
+    let score = frep.score;
+    let diff = frep.difficulty.clone();
+    let high = if diff == "high" { 1 } else { 0 };
+    let rep = ProjectAuditReport {
+        root: file_name.to_string(),
+        total_files: 1,
+        avg_score: score,
+        overall_difficulty: diff,
+        high_risk_files: high,
+        files: vec![frep],
+    };
+    json_response(200, audit_report_to_json(&rep))
 }
 
 fn handle_diff(body: &[u8]) -> Vec<u8> {

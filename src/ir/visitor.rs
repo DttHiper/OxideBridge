@@ -113,6 +113,22 @@ pub fn fmt_type(ty: &Type) -> String {
             }
         }
         Type::StaticStr => "&'static str".to_string(),
+        Type::StrSlice { lifetime } => match lifetime {
+            Some(lt) => format!("&{} str", lt),
+            None => "&str".to_string(),
+        },
+        Type::Slice { inner, mutable, lifetime } => {
+            let lt = lifetime.as_deref().map(|l| format!("{} ", l)).unwrap_or_default();
+            if *mutable {
+                format!("&{}mut [{}]", lt, fmt_type(inner))
+            } else {
+                format!("&{}[{}]", lt, fmt_type(inner))
+            }
+        }
+        Type::Cow { inner, lifetime } => {
+            let lt = lifetime.as_deref().unwrap_or("'a");
+            format!("Cow<{}, {}>", lt, fmt_type(inner))
+        }
         Type::FnPtr { params, ret } => {
             let ps: Vec<String> = params.iter().map(fmt_type).collect();
             format!("fn({}) -> {}", ps.join(", "), fmt_type(ret))

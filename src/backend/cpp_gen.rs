@@ -33,6 +33,7 @@ struct HeaderNeeds {
     thread: bool,
     mutex: bool,
     atomic: bool,
+    stdexcept: bool,
     helper_mutex: bool,
     helper_test: bool,
     helper_vec_pop: bool,
@@ -60,8 +61,22 @@ pub fn generate_cpp_with_options(
     cpp_std: &str,
     emit_header_comment: bool,
 ) -> String {
+    generate_cpp_with_full_options(program, syms, cpp_std, emit_header_comment, false)
+}
+
+pub fn generate_cpp_with_full_options(
+    program: &Program,
+    syms: &SymbolTable,
+    cpp_std: &str,
+    emit_header_comment: bool,
+    cpp_exceptions: bool,
+) -> String {
     let mut needs = HeaderNeeds::default();
     scan_program_needs(program, &mut needs);
+    if cpp_exceptions && needs.helper_result {
+        needs.stdexcept = true;
+        needs.helper_result = false;
+    }
 
     let mut out = String::new();
     if emit_header_comment {
@@ -180,7 +195,7 @@ pub fn generate_cpp_with_options(
                         .collect();
                     let _ = writeln!(out, "template <{}>", tps.join(", "));
                 }
-                let _ = writeln!(out, "{};", emit_fn_signature(f, false));
+                let _ = writeln!(out, "{};", emit_fn_signature_opts(f, false, cpp_exceptions));
                 has_protos = true;
             }
         }
@@ -205,7 +220,7 @@ pub fn generate_cpp_with_options(
                     .collect();
                 let _ = writeln!(out, "template <{}>", tps.join(", "));
             }
-            emit_function(&mut out, f, None, syms, 0);
+            emit_function_opts(&mut out, f, None, syms, 0, cpp_exceptions);
             out.push('\n');
         }
     }
@@ -320,6 +335,9 @@ fn emit_includes(out: &mut String, needs: &HeaderNeeds) {
     }
     if needs.atomic {
         headers.insert("<atomic>");
+    }
+    if needs.stdexcept {
+        headers.insert("<stdexcept>");
     }
     for h in headers {
         let _ = writeln!(out, "#include {}", h);
@@ -700,8 +718,20 @@ fn emit_out_of_line_method(
 }
 
 fn emit_fn_signature(f: &FunctionDef, in_struct: bool) -> String {
+    emit_fn_signature_opts(f, in_struct, false)
+}
+
+fn emit_fn_signature_opts(f: &FunctionDef, in_struct: bool, cpp_exceptions: bool) -> String {
     let fname = sanitize_cpp_ident(&f.name);
-    let ret = cpp_type(&f.return_type);
+    let ret_ty = if cpp_exceptions {
+        match &f.return_type {
+            Type::Result(ok, _) => ok.as_ref(),
+            other => other,
+        }
+    } else {
+        &f.return_type
+    };
+    let ret = cpp_type(ret_ty);
     let prefix = if in_struct && f.receiver == Receiver::None {
         "static "
     } else {
@@ -720,6 +750,7 @@ fn emit_fn_signature(f: &FunctionDef, in_struct: bool) -> String {
     format!("{}{} {}({}){}", prefix, ret, fname, params.join(", "), const_qual)
 }
 
+#[allow(dead_code)]
 fn emit_function(
     out: &mut String,
     f: &FunctionDef,
@@ -727,8 +758,20 @@ fn emit_function(
     syms: &SymbolTable,
     indent: usize,
 ) {
+    emit_function_opts(out, f, self_type, syms, indent, false);
+}
+
+fn emit_function_opts(
+    out: &mut String,
+    f: &FunctionDef,
+    self_type: Option<&str>,
+    syms: &SymbolTable,
+    indent: usize,
+    cpp_exceptions: bool,
+) {
     let pad = "    ".repeat(indent);
     let mut gen = CppGen::new(syms);
+    gen.cpp_exceptions = cpp_exceptions;
     gen.current_self = self_type.map(|s| s.to_string());
     gen.current_return_type = Some(f.return_type.clone());
     for p in &f.params {
@@ -751,9 +794,17 @@ fn emit_function(
         return;
     }
 
-    let sig = emit_fn_signature(f, self_type.is_some());
+    let sig = emit_fn_signature_opts(f, self_type.is_some(), cpp_exceptions);
     let _ = writeln!(out, "{}{} {{", pad, sig);
-    let needs_return = f.return_type != Type::Void;
+    let effective_ret = if cpp_exceptions {
+        match &f.return_type {
+            Type::Result(ok, _) => ok.as_ref(),
+            other => other,
+        }
+    } else {
+        &f.return_type
+    };
+    let needs_return = *effective_ret != Type::Void;
     let len = f.body.len();
     for (idx, s) in f.body.iter().enumerate() {
         let is_last = idx + 1 == len;
@@ -769,6 +820,7 @@ struct CppGen<'a> {
     ref_params: HashSet<String>,
     var_types: HashMap<String, Type>,
     tmp_counter: usize,
+    cpp_exceptions: bool,
 }
 
 impl<'a> CppGen<'a> {
@@ -780,6 +832,7 @@ impl<'a> CppGen<'a> {
             ref_params: HashSet::new(),
             var_types: HashMap::new(),
             tmp_counter: 0,
+            cpp_exceptions: false,
         }
     }
 
@@ -793,11 +846,14 @@ impl<'a> CppGen<'a> {
             Expr::Try(inner) => {
                 let hoisted_inner = self.hoist_try_in_expr(out, inner, indent);
                 let inner_ty = self.infer_expr_type(&hoisted_inner);
+                let is_result = matches!(inner_ty, Some(Type::Result(_, _)))
+                    || matches!(self.current_return_type, Some(Type::Result(_, _)));
+                if self.cpp_exceptions && is_result && !matches!(inner_ty, Some(Type::Option(_))) {
+                    return hoisted_inner;
+                }
                 let tmp = self.next_tmp("__try");
                 let pad = "    ".repeat(indent);
                 let _ = writeln!(out, "{}auto {} = {};", pad, tmp, self.emit_expr(&hoisted_inner));
-                let is_result = matches!(inner_ty, Some(Type::Result(_, _)))
-                    || matches!(self.current_return_type, Some(Type::Result(_, _)));
                 if is_result && !matches!(inner_ty, Some(Type::Option(_))) {
                     let _ = writeln!(
                         out,
@@ -1238,6 +1294,27 @@ impl<'a> CppGen<'a> {
                         return;
                     }
                 }
+                if self.cpp_exceptions {
+                    if let Expr::ErrExpr(inner) = e {
+                        let _ = writeln!(out, "{}throw std::runtime_error({});", pad, self.emit_expr(inner));
+                        return;
+                    }
+                    if let Expr::OkExpr(inner) = e {
+                        if matches!(inner.as_ref(), Expr::TupleLit(v) if v.is_empty()) {
+                            if as_return {
+                                let _ = writeln!(out, "{}return;", pad);
+                            }
+                            return;
+                        }
+                        let hoisted = self.hoist_try_in_expr(out, inner, indent);
+                        if as_return {
+                            let _ = writeln!(out, "{}return {};", pad, self.emit_expr(&hoisted));
+                        } else {
+                            let _ = writeln!(out, "{}{};", pad, self.emit_expr(&hoisted));
+                        }
+                        return;
+                    }
+                }
                 let hoisted = self.hoist_try_in_expr(out, e, indent);
                 if as_return {
                     let hint = self.current_return_type.clone();
@@ -1255,6 +1332,21 @@ impl<'a> CppGen<'a> {
                 let _ = writeln!(out, "{}return;", pad);
             }
             Stmt::Return(Some(e)) => {
+                if self.cpp_exceptions {
+                    if let Expr::ErrExpr(inner) = e {
+                        let _ = writeln!(out, "{}throw std::runtime_error({});", pad, self.emit_expr(inner));
+                        return;
+                    }
+                    if let Expr::OkExpr(inner) = e {
+                        if matches!(inner.as_ref(), Expr::TupleLit(v) if v.is_empty()) {
+                            let _ = writeln!(out, "{}return;", pad);
+                            return;
+                        }
+                        let hoisted = self.hoist_try_in_expr(out, inner, indent);
+                        let _ = writeln!(out, "{}return {};", pad, self.emit_expr(&hoisted));
+                        return;
+                    }
+                }
                 let hoisted = self.hoist_try_in_expr(out, e, indent);
                 let hint = self.current_return_type.clone();
                 let val = self.emit_expr_with_hint(&hoisted, hint.as_ref());
@@ -1594,8 +1686,63 @@ impl<'a> CppGen<'a> {
                     self.emit_expr(right)
                 );
             }
-            Stmt::TryCatch { .. }
-            | Stmt::IfLetDowncast { .. }
+            Stmt::TryCatch {
+                try_body,
+                catch_type,
+                catch_var,
+                catch_body,
+                extra_catches,
+            } => {
+                let _ = writeln!(out, "{}try {{", pad);
+                for s in try_body {
+                    self.emit_stmt(out, s, indent + 1, false);
+                }
+                let emit_catch = |out: &mut String,
+                                  gen: &mut CppGen<'_>,
+                                  ty: &Option<String>,
+                                  var: &Option<String>,
+                                  body: &[Stmt]| {
+                    let param = match (ty.as_deref(), var.as_deref()) {
+                        (None, None) => "...".to_string(),
+                        (Some(t), Some(v)) => format!("const {}& {}", sanitize_cpp_ident(t), sanitize_cpp_ident(v)),
+                        (Some(t), None) => format!("const {}&", sanitize_cpp_ident(t)),
+                        (None, Some(v)) => format!("const std::exception& {}", sanitize_cpp_ident(v)),
+                    };
+                    let _ = writeln!(out, "{}}} catch ({}) {{", pad, param);
+                    for s in body {
+                        gen.emit_stmt(out, s, indent + 1, false);
+                    }
+                };
+                emit_catch(out, self, catch_type, catch_var, catch_body);
+                for cc in extra_catches {
+                    emit_catch(out, self, &cc.ty, &cc.var, &cc.body);
+                }
+                let _ = writeln!(out, "{}}}", pad);
+            }
+            Stmt::TryResultMatch {
+                try_body,
+                catches,
+                ..
+            } => {
+                let _ = writeln!(out, "{}try {{", pad);
+                for s in try_body {
+                    self.emit_stmt(out, s, indent + 1, false);
+                }
+                for cc in catches {
+                    let param = match (cc.ty.as_deref(), cc.var.as_deref()) {
+                        (None, None) => "...".to_string(),
+                        (Some(t), Some(v)) => format!("const {}& {}", sanitize_cpp_ident(t), sanitize_cpp_ident(v)),
+                        (Some(t), None) => format!("const {}&", sanitize_cpp_ident(t)),
+                        (None, Some(v)) => format!("const std::exception& {}", sanitize_cpp_ident(v)),
+                    };
+                    let _ = writeln!(out, "{}}} catch ({}) {{", pad, param);
+                    for s in &cc.body {
+                        self.emit_stmt(out, s, indent + 1, false);
+                    }
+                }
+                let _ = writeln!(out, "{}}}", pad);
+            }
+            Stmt::IfLetDowncast { .. }
             | Stmt::Block(_)
             | Stmt::DoWhile { .. }
             | Stmt::DuffSwitch { .. }
@@ -1640,6 +1787,48 @@ impl<'a> CppGen<'a> {
         indent: usize,
         as_return: bool,
     ) {
+        if self.cpp_exceptions
+            && arms
+                .iter()
+                .any(|a| matches!(a.pattern, Pattern::Ok(_) | Pattern::Err(_)))
+        {
+            let pad = "    ".repeat(indent);
+            let hoisted = self.hoist_try_in_expr(out, expr, indent);
+            let ok_arm = arms.iter().find(|a| matches!(a.pattern, Pattern::Ok(_)));
+            let err_arm = arms.iter().find(|a| matches!(a.pattern, Pattern::Err(_)));
+            let _ = writeln!(out, "{}try {{", pad);
+            if let Some(oa) = ok_arm {
+                if let Pattern::Ok(ref bname) = oa.pattern {
+                    let _ = writeln!(
+                        out,
+                        "{}    auto {} = {};",
+                        pad,
+                        sanitize_cpp_ident(bname),
+                        self.emit_expr(&hoisted)
+                    );
+                    let _ = writeln!(out, "{}    (void){};", pad, sanitize_cpp_ident(bname));
+                } else {
+                    let _ = writeln!(out, "{}    {};", pad, self.emit_expr(&hoisted));
+                }
+                self.emit_block_stmts(out, &oa.body, indent + 1, as_return);
+            } else {
+                let _ = writeln!(out, "{}    {};", pad, self.emit_expr(&hoisted));
+            }
+            let err_var = err_arm.and_then(|ea| match &ea.pattern {
+                Pattern::Err(v) if v != "_" => Some(sanitize_cpp_ident(v)),
+                _ => None,
+            });
+            let _ = writeln!(out, "{}}} catch (const std::exception& __ex) {{", pad);
+            if let Some(ev) = err_var {
+                let _ = writeln!(out, "{}    std::string {} = __ex.what();", pad, ev);
+                let _ = writeln!(out, "{}    (void){};", pad, ev);
+            }
+            if let Some(ea) = err_arm {
+                self.emit_block_stmts(out, &ea.body, indent + 1, as_return);
+            }
+            let _ = writeln!(out, "{}}}", pad);
+            return;
+        }
         let hoisted = self.hoist_try_in_expr(out, expr, indent);
         let pad = "    ".repeat(indent);
         let scrutinee = self.emit_expr(&hoisted);
@@ -2959,6 +3148,15 @@ pub fn cpp_type(ty: &Type) -> String {
             }
         }
         Type::StaticStr => "const char*".to_string(),
+        Type::StrSlice { .. } => "std::string_view".to_string(),
+        Type::Slice { inner, .. } => format!("std::vector<{}>", cpp_type(inner)),
+        Type::Cow { inner, .. } => {
+            if matches!(inner.as_ref(), Type::StrSlice { .. } | Type::String) {
+                "std::string".to_string()
+            } else {
+                cpp_type(inner)
+            }
+        }
         Type::Arc(inner) => format!("std::shared_ptr<{}>", cpp_type(inner)),
         Type::MutexOf(inner) => format!("OxideMutex<{}>", cpp_type(inner)),
         Type::Atomic(inner) => format!("std::atomic<{}>", cpp_type(inner)),

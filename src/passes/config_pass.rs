@@ -162,9 +162,18 @@ fn rewrite_stmts(stmts: &mut [Stmt], mappings: &BTreeMap<String, String>) {
                     rewrite_expr_types(a, mappings);
                 }
             }
-            Stmt::TryCatch { try_body, catch_body, .. } => {
+            Stmt::TryCatch { try_body, catch_body, extra_catches, .. } => {
                 rewrite_stmts(try_body, mappings);
                 rewrite_stmts(catch_body, mappings);
+                for cc in extra_catches {
+                    rewrite_stmts(&mut cc.body, mappings);
+                }
+            }
+            Stmt::TryResultMatch { try_body, catches, .. } => {
+                rewrite_stmts(try_body, mappings);
+                for cc in catches {
+                    rewrite_stmts(&mut cc.body, mappings);
+                }
             }
             Stmt::IfLetDowncast { expr, body, .. } => {
                 rewrite_expr_types(expr, mappings);

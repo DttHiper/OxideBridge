@@ -175,10 +175,24 @@ fn normalize_stmt(stmt: &mut Stmt, self_target: Option<&str>, syms: &SymbolTable
         Stmt::TryCatch {
             try_body,
             catch_body,
+            extra_catches,
             ..
         } => {
             normalize_stmts(try_body, self_target, syms);
             normalize_stmts(catch_body, self_target, syms);
+            for cc in extra_catches {
+                normalize_stmts(&mut cc.body, self_target, syms);
+            }
+        }
+        Stmt::TryResultMatch {
+            try_body,
+            catches,
+            ..
+        } => {
+            normalize_stmts(try_body, self_target, syms);
+            for cc in catches {
+                normalize_stmts(&mut cc.body, self_target, syms);
+            }
         }
         Stmt::IfLetDowncast { expr, body, .. } => {
             normalize_expr(expr, self_target, syms);

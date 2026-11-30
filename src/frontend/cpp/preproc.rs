@@ -1,4 +1,6 @@
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::fs;
+use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone)]
 pub(crate) struct MacroDef {
@@ -96,39 +98,92 @@ pub(crate) fn preprocess_with_macros(
     source: &str,
     initial_macros: &HashMap<String, MacroDef>,
 ) -> String {
+    let empty_defs = BTreeMap::new();
+    preprocess_with_build_context(source, initial_macros, &empty_defs, &[], false)
+}
+
+pub(crate) fn preprocess_with_build_context(
+    source: &str,
+    initial_macros: &HashMap<String, MacroDef>,
+    defines: &BTreeMap<String, Option<String>>,
+    include_dirs: &[PathBuf],
+    inline_headers: bool,
+) -> String {
+    let mut macros: HashMap<String, MacroDef> = initial_macros.clone();
+    for (k, v) in defines {
+        macros.insert(
+            k.clone(),
+            MacroDef {
+                params: None,
+                body: v.clone().unwrap_or_else(|| "1".to_string()),
+            },
+        );
+    }
+    let mut visited_headers = HashSet::new();
+    preprocess_inner(source, &mut macros, include_dirs, inline_headers, &mut visited_headers)
+}
+
+fn preprocess_inner(
+    source: &str,
+    macros: &mut HashMap<String, MacroDef>,
+    include_dirs: &[PathBuf],
+    inline_headers: bool,
+    visited_headers: &mut HashSet<PathBuf>,
+) -> String {
     // 1. Join backslash-newline line continuations
     let joined = join_continuations(source);
-    let mut macros: HashMap<String, MacroDef> = initial_macros.clone();
     let mut out = String::with_capacity(joined.len());
-    let mut cond_stack: Vec<bool> = Vec::new();
+    // Stack of (parent_active, branch_taken, current_active)
+    let mut cond_stack: Vec<(bool, bool, bool)> = Vec::new();
     let mut seen_non_comment_code = false;
 
     for line in joined.lines() {
         let trimmed = line.trim_start();
-        let active = cond_stack.iter().all(|&b| b);
+        let active = cond_stack.last().map(|c| c.2).unwrap_or(true);
 
         if let Some(rest) = trimmed.strip_prefix('#') {
             let dir = rest.trim_start();
             if let Some(after_ifndef) = dir.strip_prefix("ifndef") {
                 if after_ifndef.starts_with(char::is_whitespace) {
                     let sym = after_ifndef.split_whitespace().next().unwrap_or("");
-                    // If this looks like a top-of-file header guard, treat as active
-                    // so the guarded file content is parsed cleanly.
-                    let cond = !macros.contains_key(sym) || !seen_non_comment_code;
-                    cond_stack.push(cond);
+                    let cond = active && (!macros.contains_key(sym) || !seen_non_comment_code);
+                    cond_stack.push((active, cond, cond));
                     continue;
                 }
             }
             if let Some(after_ifdef) = dir.strip_prefix("ifdef") {
                 if after_ifdef.starts_with(char::is_whitespace) {
                     let sym = after_ifdef.split_whitespace().next().unwrap_or("");
-                    cond_stack.push(macros.contains_key(sym));
+                    let cond = active && macros.contains_key(sym);
+                    cond_stack.push((active, cond, cond));
+                    continue;
+                }
+            }
+            if let Some(after_if) = dir.strip_prefix("if") {
+                if after_if.starts_with(char::is_whitespace) || after_if.starts_with('(') || after_if.starts_with('!') {
+                    let cond = active && eval_if_expr(after_if.trim(), macros);
+                    cond_stack.push((active, cond, cond));
+                    continue;
+                }
+            }
+            if let Some(after_elif) = dir.strip_prefix("elif") {
+                if after_elif.starts_with(char::is_whitespace) || after_elif.starts_with('(') || after_elif.starts_with('!') {
+                    if let Some((parent_act, taken, cur_act)) = cond_stack.last_mut() {
+                        if *parent_act && !*taken {
+                            let cond = eval_if_expr(after_elif.trim(), macros);
+                            *taken = cond;
+                            *cur_act = cond;
+                        } else {
+                            *cur_act = false;
+                        }
+                    }
                     continue;
                 }
             }
             if dir == "else" || dir.starts_with("else ") || dir.starts_with("else\t") {
-                if let Some(last) = cond_stack.last_mut() {
-                    *last = !*last;
+                if let Some((parent_act, taken, cur_act)) = cond_stack.last_mut() {
+                    *cur_act = *parent_act && !*taken;
+                    *taken = true;
                 }
                 continue;
             }
@@ -141,7 +196,7 @@ pub(crate) fn preprocess_with_macros(
             }
             if let Some(after_def) = dir.strip_prefix("define") {
                 if after_def.starts_with(char::is_whitespace) {
-                    parse_define(after_def.trim_start(), &mut macros);
+                    parse_define(after_def.trim_start(), macros);
                 }
                 continue;
             }
@@ -152,7 +207,39 @@ pub(crate) fn preprocess_with_macros(
                 }
                 continue;
             }
-            // Strip #include, #pragma, etc.
+            if let Some(after_inc) = dir.strip_prefix("include") {
+                if !include_dirs.is_empty() {
+                    let inc_trimmed = after_inc.trim();
+                    let header_rel = if let Some(q) = inc_trimmed.strip_prefix('"') {
+                        q.split('"').next()
+                    } else if let Some(a) = inc_trimmed.strip_prefix('<') {
+                        a.split('>').next()
+                    } else {
+                        None
+                    };
+                    if let Some(rel) = header_rel {
+                        if let Some(found) = resolve_include_in_dirs(rel, include_dirs) {
+                            if visited_headers.insert(found.clone()) {
+                                if let Ok(hsrc) = fs::read_to_string(&found) {
+                                    let expanded_h = preprocess_inner(
+                                        &hsrc,
+                                        macros,
+                                        include_dirs,
+                                        inline_headers,
+                                        visited_headers,
+                                    );
+                                    if inline_headers {
+                                        out.push_str(&expanded_h);
+                                        out.push('\n');
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                continue;
+            }
+            // Strip #pragma, etc.
             continue;
         }
 
@@ -163,12 +250,123 @@ pub(crate) fn preprocess_with_macros(
             seen_non_comment_code = true;
         }
 
-        let expanded = expand_line(line, &macros, 0);
+        let expanded = expand_line(line, macros, 0);
         out.push_str(&expanded);
         out.push('\n');
     }
 
     out
+}
+
+fn resolve_include_in_dirs(rel: &str, include_dirs: &[PathBuf]) -> Option<PathBuf> {
+    let rel_path = Path::new(rel);
+    if rel_path.is_absolute() && rel_path.is_file() {
+        return Some(rel_path.to_path_buf());
+    }
+    for dir in include_dirs {
+        let cand = dir.join(rel_path);
+        if cand.is_file() {
+            return Some(cand);
+        }
+    }
+    None
+}
+
+fn eval_if_expr(expr: &str, macros: &HashMap<String, MacroDef>) -> bool {
+    let s = expr.trim();
+    if s.is_empty() {
+        return false;
+    }
+    // Split on top-level ||
+    if let Some((l, r)) = split_top_level_op(s, "||") {
+        return eval_if_expr(l, macros) || eval_if_expr(r, macros);
+    }
+    // Split on top-level &&
+    if let Some((l, r)) = split_top_level_op(s, "&&") {
+        return eval_if_expr(l, macros) && eval_if_expr(r, macros);
+    }
+    let s = strip_outer_parens(s);
+    if let Some(rest) = s.strip_prefix('!') {
+        return !eval_if_expr(rest, macros);
+    }
+    if let Some(inner) = s.strip_prefix("defined") {
+        let sym = inner.trim().trim_start_matches('(').trim_end_matches(')').trim();
+        return macros.contains_key(sym);
+    }
+    for (op, cmp_fn) in [
+        ("==", (|a: i64, b: i64| a == b) as fn(i64, i64) -> bool),
+        ("!=", |a, b| a != b),
+        (">=", |a, b| a >= b),
+        ("<=", |a, b| a <= b),
+        (">", |a, b| a > b),
+        ("<", |a, b| a < b),
+    ] {
+        if let Some((l, r)) = split_top_level_op(s, op) {
+            let lv = eval_if_int(l, macros);
+            let rv = eval_if_int(r, macros);
+            return cmp_fn(lv, rv);
+        }
+    }
+    eval_if_int(s, macros) != 0
+}
+
+fn eval_if_int(tok: &str, macros: &HashMap<String, MacroDef>) -> i64 {
+    let t = tok.trim();
+    if let Ok(n) = t.parse::<i64>() {
+        return n;
+    }
+    if let Some(def) = macros.get(t) {
+        if let Ok(n) = def.body.trim().parse::<i64>() {
+            return n;
+        }
+        return if def.body.trim().is_empty() { 1 } else { 1 };
+    }
+    0
+}
+
+fn strip_outer_parens(s: &str) -> &str {
+    let mut cur = s.trim();
+    while cur.starts_with('(') && cur.ends_with(')') {
+        let inner = &cur[1..cur.len() - 1];
+        let mut depth = 0i32;
+        let mut balanced = true;
+        for ch in inner.chars() {
+            if ch == '(' {
+                depth += 1;
+            } else if ch == ')' {
+                depth -= 1;
+                if depth < 0 {
+                    balanced = false;
+                    break;
+                }
+            }
+        }
+        if balanced && depth == 0 {
+            cur = inner.trim();
+        } else {
+            break;
+        }
+    }
+    cur
+}
+
+fn split_top_level_op<'a>(s: &'a str, op: &str) -> Option<(&'a str, &'a str)> {
+    let bytes = s.as_bytes();
+    let op_bytes = op.as_bytes();
+    let mut depth = 0usize;
+    let mut i = 0usize;
+    while i + op_bytes.len() <= bytes.len() {
+        match bytes[i] {
+            b'(' => depth += 1,
+            b')' => depth = depth.saturating_sub(1),
+            _ if depth == 0 && &bytes[i..i + op_bytes.len()] == op_bytes => {
+                return Some((&s[..i], &s[i + op_bytes.len()..]));
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    None
 }
 
 fn join_continuations(source: &str) -> String {

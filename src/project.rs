@@ -3,7 +3,7 @@ use crate::backend::rust_gen::{generate_rust_module, RustModuleOptions};
 use crate::backend::{sanitize_cpp_ident, sanitize_rust_ident};
 use crate::diagnostics::{Language, TranspileError};
 use crate::frontend::cpp::lexer::{tokenize, TokenKind};
-use crate::frontend::cpp::parse_cpp_with_context;
+use crate::frontend::cpp::{parse_cpp_with_context, parse_cpp_with_context_and_build};
 use crate::frontend::cpp::preproc::{collect_macros, preprocess, scan_directives, MacroDef};
 use crate::frontend::rust::parse_rust;
 use crate::ir::*;
@@ -464,7 +464,17 @@ pub fn transpile_cpp_project_with_options(
 
     for f in &files {
         let macros = collect_transitive_macros(&f.path, &content_map, &adj);
-        let mut prog = parse_cpp_with_context(&f.content, &macros, known_types.clone())?;
+        let mut prog = if opts.preproc_defines.is_empty() && opts.include_dirs.is_empty() {
+            parse_cpp_with_context(&f.content, &macros, known_types.clone())?
+        } else {
+            parse_cpp_with_context_and_build(
+                &f.content,
+                &macros,
+                known_types.clone(),
+                &opts.preproc_defines,
+                &opts.include_dirs,
+            )?
+        };
         if !opts.type_mappings.is_empty() {
             crate::passes::config_pass::apply_type_mappings(&mut prog, &opts.type_mappings);
         }
@@ -807,6 +817,7 @@ pub fn transpile_cpp_project_with_options(
                 is_virtual: false,
                 is_override: false,
                 template_params: Vec::new(),
+                lifetime_params: Vec::new(),
                 is_variadic: false,
                 is_c_variadic: false,
                 is_coroutine: false,

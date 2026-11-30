@@ -14,6 +14,17 @@ pub struct SourceMapEntry {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExplanationEntry {
+    pub target_line_start: usize,
+    pub target_line_end: usize,
+    pub category: String,
+    pub title_en: String,
+    pub title_tr: String,
+    pub reason_en: String,
+    pub reason_tr: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IrNodeView {
     pub ir_id: String,
     pub kind: String,

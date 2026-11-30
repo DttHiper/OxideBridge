@@ -1,11 +1,17 @@
 pub mod analyzer;
+pub mod audit;
+pub mod auto_heal;
 pub mod backend;
+pub mod build_meta;
 pub mod config;
 pub mod diagnostics;
 pub mod diff;
+pub mod explain;
 pub mod ffi;
 pub mod formatter;
 pub mod frontend;
+pub mod git_diff;
+pub mod hybrid;
 pub mod ir;
 pub mod json;
 pub mod passes;
@@ -19,6 +25,7 @@ pub mod zip;
 use crate::config::{NamingStyle, ProjectConfig};
 use crate::diagnostics::{Language, TranspileError};
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 
 struct Timer(std::time::Instant);
 impl Timer {
@@ -37,6 +44,9 @@ pub struct TranspileOptions {
     pub strict_safe_rust: bool,
     pub naming_style: NamingStyle,
     pub type_mappings: BTreeMap<String, String>,
+    pub cpp_exceptions: bool,
+    pub preproc_defines: BTreeMap<String, Option<String>>,
+    pub include_dirs: Vec<PathBuf>,
 }
 
 impl Default for TranspileOptions {
@@ -47,6 +57,9 @@ impl Default for TranspileOptions {
             strict_safe_rust: false,
             naming_style: NamingStyle::Preserve,
             type_mappings: BTreeMap::new(),
+            cpp_exceptions: false,
+            preproc_defines: BTreeMap::new(),
+            include_dirs: Vec::new(),
         }
     }
 }
@@ -59,6 +72,9 @@ impl From<&ProjectConfig> for TranspileOptions {
             strict_safe_rust: cfg.strict_safe_rust,
             naming_style: cfg.naming_style,
             type_mappings: cfg.type_mappings.clone(),
+            cpp_exceptions: false,
+            preproc_defines: BTreeMap::new(),
+            include_dirs: Vec::new(),
         }
     }
 }
@@ -78,6 +94,7 @@ pub struct TranspileResult {
     pub stats: TranspileStats,
     pub source_map: Vec<sourcemap::SourceMapEntry>,
     pub ir_nodes: Vec<sourcemap::IrNodeView>,
+    pub explanations: Vec<sourcemap::ExplanationEntry>,
 }
 
 /// Transpiles source code from `from` language to `to` language.
@@ -115,7 +132,17 @@ pub fn transpile_with_config(
     let t0 = Timer::start();
 
     let mut program = match from {
-        Language::Cpp => frontend::cpp::parse_cpp(source)?,
+        Language::Cpp => {
+            if opts.preproc_defines.is_empty() && opts.include_dirs.is_empty() {
+                frontend::cpp::parse_cpp(source)?
+            } else {
+                frontend::cpp::parse_cpp_with_build_context(
+                    source,
+                    &opts.preproc_defines,
+                    &opts.include_dirs,
+                )?
+            }
+        }
         Language::Rust => frontend::rust::parse_rust(source)?,
     };
     let parse_us = t0.elapsed_us();
@@ -131,17 +158,19 @@ pub fn transpile_with_config(
 
     let t2 = Timer::start();
     let code = match to {
-        Language::Cpp => backend::cpp_gen::generate_cpp_with_options(
+        Language::Cpp => backend::cpp_gen::generate_cpp_with_full_options(
             &program,
             &syms,
             &opts.cpp_std,
             opts.emit_header_comment,
+            opts.cpp_exceptions,
         ),
         Language::Rust => backend::rust_gen::generate_rust(&program, &syms),
     };
     let codegen_us = t2.elapsed_us();
     let (source_map, ir_nodes) =
         sourcemap::build_source_map_and_ir_nodes(&program, source, &code, from, to);
+    let explanations = explain::build_explanations(&program, source, &code, from, to);
 
     Ok(TranspileResult {
         code,
@@ -154,6 +183,7 @@ pub fn transpile_with_config(
         },
         source_map,
         ir_nodes,
+        explanations,
     })
 }
 

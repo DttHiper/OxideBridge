@@ -538,12 +538,27 @@ impl RenamePlan {
                         self.rewrite_expr(a, locals);
                     }
                 }
-                Stmt::TryCatch { try_body, catch_var, catch_body } => {
+                Stmt::TryCatch { try_body, catch_var, catch_body, extra_catches, .. } => {
                     self.rewrite_stmts(try_body, locals, target);
                     if let Some(ref mut cv) = catch_var {
                         self.bind_local(cv, locals, target);
                     }
                     self.rewrite_stmts(catch_body, locals, target);
+                    for cc in extra_catches {
+                        if let Some(ref mut cv) = cc.var {
+                            self.bind_local(cv, locals, target);
+                        }
+                        self.rewrite_stmts(&mut cc.body, locals, target);
+                    }
+                }
+                Stmt::TryResultMatch { try_body, catches, .. } => {
+                    self.rewrite_stmts(try_body, locals, target);
+                    for cc in catches {
+                        if let Some(ref mut cv) = cc.var {
+                            self.bind_local(cv, locals, target);
+                        }
+                        self.rewrite_stmts(&mut cc.body, locals, target);
+                    }
                 }
                 Stmt::IfLetDowncast { var, target_type, expr, body } => {
                     if let Some(nt) = self.types.get(target_type.as_str()) {

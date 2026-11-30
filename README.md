@@ -10,9 +10,12 @@ In addition to single-file **C++ ↔ Rust** transpilation, it supports **bidirec
 
 ## Features
 
-- **Zero External Dependencies**: The transpiler engine, `oxidebridge.toml` parser, diff engine, embedded HTTP/JSON server, and PKZIP archiver are written purely in the Rust standard library (`std`).
+- **Zero External Dependencies**: The transpiler engine, `oxidebridge.toml` / `compile_commands.json` / `CMakeLists.txt` parsers, auto-heal loop, migration auditor, hybrid generator, diff engine, embedded HTTP/JSON server, and PKZIP archiver are written purely in the Rust standard library (`std`).
 - **Bidirectional Transpilation (C++ ↔ Rust)**:
   - **C++20 → Rust**: Classes, inheritance, `virtual`/`override`, CRTP templates, operator overloading, smart pointers (`unique_ptr`, `shared_ptr`), lambdas, STL containers & algorithms (`vector`, `map`, `set`, `unordered_set`, `deque`, `stack`, `priority_queue`, `optional`, `variant`, `tuple`, `ostringstream`), coroutines (`co_yield`), C variadic arguments, and automatic `mut` inference.
+  - **Exceptions ↔ `Result<T, OxideError>`**: Automatically lowers C++ `try / catch / throw` (`std::runtime_error`, `std::invalid_argument`, `std::out_of_range`, `std::logic_error`, and custom exception classes) to `enum OxideError`, `Result<T, OxideError>`, `?` propagation, and `match` arms. Opt-in `--cpp-exceptions` lowers Rust `Result<T, E>` / `?` to C++ `try / catch` / `throw`.
+  - **Zero-Copy & Lifetime Inference (`&str`, `&[T]`, `Cow<'a, str>`)**: Analyzes read-only `const std::string&`, `std::string_view`, `const std::vector<T>&`, and `std::span<const T>` parameters to emit zero-copy `&str`, `&[T]`, `'a` lifetimes, and `Cow<'a, str>` instead of unnecessary clones.
+  - **CMake & `compile_commands.json` Preprocessor**: Automatically discovers `compile_commands.json` and `CMakeLists.txt` (`-D` defines, `-I` include paths, `include_directories`, `target_include_directories`, `add_compile_definitions`) and evaluates `#if` / `#elif` directives.
   - **Rust → C++17 / C++20 / C++23**: `Result<T, E>` & `?` error propagation, recursive `Box<T>` types, generic `struct`/`impl`/`fn` templates, closures & `fn(...)` pointers, `BTreeSet` / `HashSet` / `VecDeque` / `BinaryHeap` / `BTreeMap`, `struct` enum variants, `match` guards, range patterns, wrapping bitwise ops, and `type` aliases (with configurable target C++ standard).
   - **Concurrency & Unit Tests**: Maps `std::thread`, `std::mutex`, `std::lock_guard`, `std::unique_lock`, `std::atomic<T>` ↔ `std::thread::spawn`, `Arc<Mutex<T>>`, `Atomic*`; converts GoogleTest/Catch2 (`TEST`, `TEST_CASE`, `EXPECT_*`, `ASSERT_*`, `REQUIRE`) ↔ Rust `#[cfg(test)]` / `#[test]` / `assert*!`.
   - **Project Config (`oxidebridge.toml`) & Idiomatic Naming (`--idiomatic-names`)**: Auto-discovers `oxidebridge.toml` (`cpp_std`, `strict_safe_rust`, `naming_style`, `ignore_dirs`, `[type_mappings]`) and supports `--idiomatic-names` (`camelCase` ↔ `snake_case`, `SCREAMING_SNAKE_CASE`, `UpperCamelCase`) consistently across single and multi-file projects.
@@ -21,14 +24,19 @@ In addition to single-file **C++ ↔ Rust** transpilation, it supports **bidirec
   - **C++ → Rust Crate**: Local `#include "..."` graph resolution, `#ifndef` / `#pragma once` guards, forward declarations, and circular dependency handling (`entity.h` ↔ `scene.h`). Splits each `.cpp` unit into its own Rust module, isolates `static` functions, and gathers `extern` globals & `inline` helpers into `src/common.rs`.
   - **Rust → CMake C++ Project**: Parses multi-file Rust crates (`Cargo.toml`, `src/*.rs`), resolves `mod` / `use` dependencies, and generates `CMakeLists.txt`, `include/oxide_common.h`, `include/oxide_mods/<module>.h`, and `src/<module>.cpp`.
   - Both directions support folder selection, drag-and-drop, and one-click **ZIP** export.
-- **Advanced Equivalence Verification (`--verify`, `--inputs`, `--fuzz-bounds`, `--sanitizers`)**:
+- **Advanced Equivalence Verification & Auto-Heal (`--verify`, `--auto-heal`, `--inputs`, `--fuzz-bounds`, `--sanitizers`)**:
   - Compiles both source and target code with `clang++`/`g++` and `rustc`, compares `stdout` outputs and exit codes, and benchmarks compile time, runtime execution (`µs`), and binary size.
+  - **`--auto-heal`**: Parses `rustc` / `clang++` `stderr` on verification failure and applies deterministic repair rules (up to 3 attempts) for common borrow, lifetime, `mut`, and numeric cast errors, reporting every applied fix in CLI and UI.
+  - **`--git-diff [ref]`**: Incrementally transpiles and verifies only changed `.cpp`/`.h`/`.rs` files (and dependent modules when headers change) in `batch` and `verify`.
   - Supports multi-scenario stdin testing (`--inputs <file>`), automatic boundary fuzzing (`--fuzz-bounds`: `0`, `-1`, `1`, `INT_MAX`, `INT_MIN`, empty input), C++ ASan/UBSan (`--sanitizers` with graceful fallback), and optional `cargo miri` checks.
+- **Migration Audit & Incremental Hybrid Projects (`audit`, `hybrid`)**:
+  - **`oxide-bridge audit <path>`**: Scans C++ or Rust folders before migration, scoring each file (`0–100`), estimating difficulty (`Low`/`Medium`/`High`), and flagging risky constructs (macros, template metaprogramming, pointer arithmetic, `unsafe`) in CLI tables, `--json`, and the Studio **Audit** tab.
+  - **`oxide-bridge hybrid <project> --convert <modules>`**: Incrementally migrates selected `.cpp`/`.h` modules to a Rust `staticlib`, auto-generates `extern "C"` FFI bridge headers, keeps the remaining C++ modules intact, and emits a unified `Cargo.toml` + `CMakeLists.txt`.
 - **Code Quality Scoring, Quick-Fix & Formatting**:
   - **Safety & Modernity Analyzer**: Computes an `A+`–`D` quality grade with actionable **Quick-Fix** suggestions (`rule_id`, line, EN/TR message, one-click **Apply Fix** in the UI) for redundant `.clone()`, raw pointer loops, and `unsafe` blocks.
   - **Code Formatting**: Integrates with `rustfmt` and `clang-format` (manual or auto-format on transpile).
 - **Interactive Studio UI**:
-  - **Dual-Pane Studio**: Live Mode, Single/Multi-File modes, **Source Map** bidirectional cross-highlighting (`Source ↔ Target ↔ IR Inspector`), pure-SVG **Interactive Dependency Graph** (highlighting resolved circular dependencies), **Settings Diff** side-by-side comparison, Dark/Light themes, **English / Turkish** UI, and built-in GitHub Releases updater.
+  - **Dual-Pane Studio**: Live Mode, Single/Multi-File modes, **Source Map** bidirectional cross-highlighting (`Source ↔ Target ↔ IR Inspector`), **Explain Mode** (`?` popovers explaining why constructs became `&str`, `Result`, `Arc<Mutex<T>>`, etc. in EN/TR), **Audit** tab, **Benchmark & Example Explorer** (pure inline SVG horizontal bar charts comparing C++ vs Rust compile time, execution time, and binary size), pure-SVG **Interactive Dependency Graph** (highlighting resolved circular dependencies), **Settings Diff** side-by-side comparison, Dark/Light themes, **English / Turkish** UI, and built-in GitHub Releases updater.
 
 ---
 
@@ -137,17 +145,24 @@ To package directly on Windows (PowerShell):
 # Pipe stdin -> stdout (logs to stderr)
 cat examples/cpp_to_rust/01_basics_and_math.cpp | ./target/release/oxide-bridge transpile - --from cpp --to rust
 
-# Rust -> C++20 with equivalence, boundary fuzzing, and sanitizer verification
-./target/release/oxide-bridge verify examples/v1_3_features/stdin_calc.cpp --fuzz-bounds --sanitizers
-./target/release/oxide-bridge transpile examples/rust_to_cpp/01_basics_and_math.rs -o out.cpp --verify
+# Rust -> C++20 with equivalence, auto-heal, boundary fuzzing, and sanitizer verification
+./target/release/oxide-bridge verify examples/v1_3_features/stdin_calc.cpp --fuzz-bounds --sanitizers --auto-heal
+./target/release/oxide-bridge transpile examples/rust_to_cpp/01_basics_and_math.rs -o out.cpp --verify --cpp-exceptions
+
+# Migration readiness audit (table or --json)
+./target/release/oxide-bridge audit examples/v1_4_features
+./target/release/oxide-bridge audit examples/v1_4_features --json
+
+# Incremental hybrid C++ + Rust project generation
+./target/release/oxide-bridge hybrid examples/v1_4_features/hybrid_calc --convert math_core -o generated/hybrid_calc
 
 # Generate FFI bindings (C++ .h <-> Rust #[repr(C)] / extern "C")
 ./target/release/oxide-bridge ffi examples/v1_3_features/ffi_bridge.h --to rust -o ffi_wrapper.rs
 ./target/release/oxide-bridge ffi examples/v1_3_features/ffi_exports.rs --to h -o ffi_exports.h
 
-# Batch directory transpilation (supports --cpp-std c++17|c++20|c++23)
+# Batch directory transpilation & git-diff incremental mode
 ./target/release/oxide-bridge batch examples/rust_to_cpp generated/cpp --to cpp --cpp-std c++20 --verify
-./target/release/oxide-bridge batch examples/cpp_to_rust generated/rust --to rust --verify
+./target/release/oxide-bridge batch examples/cpp_to_rust generated/rust --to rust --git-diff HEAD~1 --verify
 
 # Watch a file or directory and auto-transpile on changes
 ./target/release/oxide-bridge watch examples/cpp_to_rust/01_basics_and_math.cpp out.rs --to rust --verify
@@ -162,17 +177,17 @@ cat examples/cpp_to_rust/01_basics_and_math.cpp | ./target/release/oxide-bridge 
 
 ```text
 OxideBridge/
-├── Cargo.toml                  # Crate & binary definitions (v1.3.4)
+├── Cargo.toml                  # Crate & binary definitions (v1.4.0)
 ├── build.rs                    # Windows icon & version resource embedding
 ├── Makefile                    # Build, test, UI, and packaging targets
 ├── .github/workflows/          # Release workflow (macOS & Windows)
-├── src/                        # Transpiler engine, IR, passes, config, diff, ffi, sourcemap, analyzer, server, verifier
-├── ui/                         # Embedded web studio UI (EN / TR)
+├── src/                        # Engine, IR, passes (exceptions, lifetimes), build_meta, auto_heal, audit, hybrid, git_diff, explain, server, verifier
+├── ui/                         # Embedded web studio UI (EN / TR, Audit, Explain, Benchmark Explorer)
 ├── packaging/                  # Homebrew, Scoop, and Winget manifests
 ├── desktop/
 │   ├── macos/                  # macOS WKWebView app & DMG scripts
 │   └── windows/                # Windows x64 desktop app & ZIP scripts
-├── examples/                   # Single-file, STL, v1.3 features, stress-test (v1–v3), and multi-file projects
+├── examples/                   # Single-file, STL, v1.3 & v1.4 features, stress-test (v1–v3), and multi-file projects
 ├── tests/                      # Integration & E2E verification tests
 └── scripts/                    # Python E2E verification suite
 ```

@@ -497,6 +497,7 @@ impl Parser {
             is_virtual: false,
             is_override: false,
             template_params,
+            lifetime_params: Vec::new(),
             is_variadic: false,
             is_c_variadic: false,
             is_coroutine: false,

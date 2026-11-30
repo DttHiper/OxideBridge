@@ -1,5 +1,7 @@
 pub mod config_pass;
 pub mod cpp_lowering;
+pub mod exceptions;
+pub mod lifetimes;
 pub mod mutability;
 pub mod naming;
 pub mod normalize;
@@ -26,6 +28,7 @@ pub fn run_passes_with_options(
     config_pass::apply_type_mappings(program, type_mappings);
     if target == Language::Rust {
         cpp_lowering::lower_cpp_for_rust(program);
+        exceptions::lower_exceptions_to_result(program);
     }
     if naming_style == NamingStyle::Idiomatic {
         let plan = naming::RenamePlan::from_programs(&[program], target);
@@ -35,6 +38,7 @@ pub fn run_passes_with_options(
     normalize::normalize_program(program, &syms);
     if target == Language::Rust {
         mutability::infer_mutability(program, &syms);
+        lifetimes::infer_zero_copy_and_lifetimes(program);
     }
     SymbolTable::from_program(program)
 }

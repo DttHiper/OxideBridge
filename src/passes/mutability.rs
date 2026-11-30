@@ -158,10 +158,24 @@ fn collect_mutations_in_stmts(stmts: &[Stmt], syms: &SymbolTable, mutated: &mut 
             Stmt::TryCatch {
                 try_body,
                 catch_body,
+                extra_catches,
                 ..
             } => {
                 collect_mutations_in_stmts(try_body, syms, mutated);
                 collect_mutations_in_stmts(catch_body, syms, mutated);
+                for cc in extra_catches {
+                    collect_mutations_in_stmts(&cc.body, syms, mutated);
+                }
+            }
+            Stmt::TryResultMatch {
+                try_body,
+                catches,
+                ..
+            } => {
+                collect_mutations_in_stmts(try_body, syms, mutated);
+                for cc in catches {
+                    collect_mutations_in_stmts(&cc.body, syms, mutated);
+                }
             }
             Stmt::IfLetDowncast { expr, body, .. } => {
                 collect_mutations_in_expr(expr, syms, mutated);
@@ -432,10 +446,24 @@ fn apply_mutations_in_stmts(stmts: &mut [Stmt], mutated: &HashSet<String>) {
             Stmt::TryCatch {
                 try_body,
                 catch_body,
+                extra_catches,
                 ..
             } => {
                 apply_mutations_in_stmts(try_body, mutated);
                 apply_mutations_in_stmts(catch_body, mutated);
+                for cc in extra_catches {
+                    apply_mutations_in_stmts(&mut cc.body, mutated);
+                }
+            }
+            Stmt::TryResultMatch {
+                try_body,
+                catches,
+                ..
+            } => {
+                apply_mutations_in_stmts(try_body, mutated);
+                for cc in catches {
+                    apply_mutations_in_stmts(&mut cc.body, mutated);
+                }
             }
             Stmt::IfLetDowncast { body, .. }
             | Stmt::Block(body)

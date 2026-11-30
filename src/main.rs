@@ -1,5 +1,10 @@
+use oxide_bridge::audit::{audit_path, audit_report_to_json, format_audit_table};
+use oxide_bridge::auto_heal::verify_with_auto_heal;
+use oxide_bridge::build_meta::discover_build_context;
 use oxide_bridge::config::{discover_config, load_config_file, NamingStyle, ProjectConfig};
 use oxide_bridge::diagnostics::Language;
+use oxide_bridge::git_diff::select_git_diff_files;
+use oxide_bridge::hybrid::generate_hybrid_project;
 use oxide_bridge::{dump_ir, ffi, server, transpile_with_config, verifier, TranspileOptions};
 use std::collections::HashMap;
 use std::env;
@@ -15,9 +20,11 @@ fn print_help() {
         "OxideBridge v{} - Fast bidirectional C++ <-> Rust transpiler\n\n\
         USAGE:\n\
           oxide-bridge ui [--port <PORT>] [--host <HOST>] [--open]\n\
-          oxide-bridge transpile <input> [-o <output>] [--from cpp|rust] [--to rust|cpp] [--cpp-std c++17|c++20|c++23] [--idiomatic-names] [--config <path>] [--verify] [--stats]\n\
-          oxide-bridge verify <input> [--from cpp|rust] [--to rust|cpp] [--cpp-std c++17|c++20|c++23] [--idiomatic-names] [--config <path>]\n\
-          oxide-bridge batch <input_dir> <output_dir> [--to cpp|rust] [--cpp-std c++17|c++20|c++23] [--idiomatic-names] [--config <path>] [--verify]\n\
+          oxide-bridge transpile <input> [-o <output>] [--from cpp|rust] [--to rust|cpp] [--cpp-std c++17|c++20|c++23] [--idiomatic-names] [--cpp-exceptions] [--config <path>] [--verify] [--auto-heal] [--stats]\n\
+          oxide-bridge verify <input> [--from cpp|rust] [--to rust|cpp] [--cpp-std c++17|c++20|c++23] [--idiomatic-names] [--config <path>] [--auto-heal] [--git-diff [ref]]\n\
+          oxide-bridge batch <input_dir> <output_dir> [--to cpp|rust] [--cpp-std c++17|c++20|c++23] [--idiomatic-names] [--config <path>] [--verify] [--auto-heal] [--git-diff [ref]]\n\
+          oxide-bridge audit <path> [--json] [--config <path>]\n\
+          oxide-bridge hybrid <project_dir> --convert <mod1,mod2> [-o <output_dir>] [--cpp-std c++17|c++20|c++23] [--config <path>]\n\
           oxide-bridge watch <input> <output> [--to cpp|rust] [--cpp-std c++17|c++20|c++23] [--idiomatic-names] [--verify] [--interval <ms>] [--max-cycles <N>]\n\
           oxide-bridge ffi <input> [-o <output>] [--to rust|c|h] [--lib <name>] [--guard <GUARD>]\n\
           oxide-bridge dump-ir <input> [--from cpp|rust]\n\
@@ -53,6 +60,8 @@ fn main() {
         "watch" => cmd_watch(rest),
         "ffi" => cmd_ffi(rest),
         "dump-ir" => cmd_dump_ir(rest),
+        "audit" => cmd_audit(rest),
+        "hybrid" => cmd_hybrid(rest),
         other => {
             eprintln!("Unknown subcommand '{}'. Use --help for usage.", other);
             1
@@ -106,11 +115,13 @@ fn cmd_transpile(args: &[String]) -> i32 {
     let mut cpp_std_override: Option<String> = None;
     let mut naming_override: Option<NamingStyle> = None;
     let mut strict_override: Option<bool> = None;
+    let mut cpp_exceptions = false;
     let mut config_path: Option<PathBuf> = None;
     let mut inputs_file: Option<PathBuf> = None;
     let mut fuzz_bounds = false;
     let mut sanitizers = false;
     let mut verify = false;
+    let mut auto_heal = false;
     let mut stats = false;
 
     let mut i = 0;
@@ -139,6 +150,7 @@ fn cmd_transpile(args: &[String]) -> i32 {
             "--idiomatic-names" => naming_override = Some(NamingStyle::Idiomatic),
             "--preserve-names" => naming_override = Some(NamingStyle::Preserve),
             "--strict-safe" => strict_override = Some(true),
+            "--cpp-exceptions" => cpp_exceptions = true,
             "--config" => {
                 i += 1;
                 if i >= args.len() {
@@ -154,6 +166,7 @@ fn cmd_transpile(args: &[String]) -> i32 {
             "--fuzz-bounds" => fuzz_bounds = true,
             "--sanitizers" => sanitizers = true,
             "--verify" => verify = true,
+            "--auto-heal" => auto_heal = true,
             "--stats" => stats = true,
             "-" => input = Some(PathBuf::from("-")),
             flag if flag.starts_with('-') => {
@@ -192,6 +205,7 @@ fn cmd_transpile(args: &[String]) -> i32 {
     if let Some(st) = strict_override {
         opts.strict_safe_rust = st;
     }
+    opts.cpp_exceptions = cpp_exceptions;
 
     let from_lang = match from
         .or_else(|| if is_stdin { to.map(|t| t.opposite()) } else { infer_lang(&input_path) })
@@ -203,6 +217,14 @@ fn cmd_transpile(args: &[String]) -> i32 {
         }
     };
     let to_lang = to.unwrap_or_else(|| from_lang.opposite());
+
+    if !is_stdin && from_lang == Language::Cpp {
+        let bctx = discover_build_context(&input_path);
+        if !bctx.is_empty() {
+            opts.preproc_defines = bctx.defines_for_file(&input_path);
+            opts.include_dirs = bctx.includes_for_file(&input_path);
+        }
+    }
 
     let source = if is_stdin {
         let mut buf = String::new();
@@ -230,6 +252,7 @@ fn cmd_transpile(args: &[String]) -> i32 {
     };
 
     let has_out_file = output.is_some();
+    let out_path_opt = output.clone();
     if let Some(out_path) = output {
         if let Some(parent) = out_path.parent() {
             if !parent.as_os_str().is_empty() {
@@ -279,14 +302,36 @@ fn cmd_transpile(args: &[String]) -> i32 {
             inputs: input_cases,
             fuzz_bounds,
             sanitizers,
+            cpp_defines: opts.preproc_defines.clone(),
+            cpp_include_dirs: opts.include_dirs.clone(),
         };
-        let rep = verifier::verify_equivalence_with_options(
-            &source,
-            from_lang,
-            &res.code,
-            to_lang,
-            &vopts,
-        );
+        let rep = if auto_heal {
+            let heal = verify_with_auto_heal(&source, from_lang, &res.code, to_lang, &vopts, 3);
+            if !heal.actions.is_empty() {
+                eprintln!(
+                    "[auto-heal] Applied {} fix(es) in {} attempt(s):",
+                    heal.actions.len(),
+                    heal.attempts
+                );
+                for a in &heal.actions {
+                    eprintln!("  - [{}] line {:?}: {}", a.rule_id, a.line, a.description_en);
+                }
+                if heal.healed {
+                    if let Some(ref op) = out_path_opt {
+                        let _ = fs::write(op, &heal.code);
+                    }
+                }
+            }
+            heal.report
+        } else {
+            verifier::verify_equivalence_with_options(
+                &source,
+                from_lang,
+                &res.code,
+                to_lang,
+                &vopts,
+            )
+        };
         print_verify_details(&rep);
         if rep.success {
             if has_out_file {
@@ -322,6 +367,9 @@ fn cmd_verify(args: &[String]) -> i32 {
     let mut inputs_file: Option<PathBuf> = None;
     let mut fuzz_bounds = false;
     let mut sanitizers = false;
+    let mut auto_heal = false;
+    let mut use_git_diff = false;
+    let mut git_diff_ref: Option<String> = None;
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
@@ -349,6 +397,23 @@ fn cmd_verify(args: &[String]) -> i32 {
             }
             "--fuzz-bounds" => fuzz_bounds = true,
             "--sanitizers" => sanitizers = true,
+            "--auto-heal" => auto_heal = true,
+            "--git-diff" => {
+                use_git_diff = true;
+                if let Some(next) = args.get(i + 1) {
+                    if !next.starts_with('-') && input.is_some() {
+                        git_diff_ref = Some(next.clone());
+                        i += 1;
+                    }
+                }
+            }
+            s if s.starts_with("--git-diff=") => {
+                use_git_diff = true;
+                let r = s.trim_start_matches("--git-diff=");
+                if !r.is_empty() {
+                    git_diff_ref = Some(r.to_string());
+                }
+            }
             p if !p.starts_with('-') => input = Some(PathBuf::from(p)),
             _ => {}
         }
@@ -377,6 +442,71 @@ fn cmd_verify(args: &[String]) -> i32 {
         opts.naming_style = n;
     }
 
+    if use_git_diff {
+        let sel = match select_git_diff_files(&input_path, git_diff_ref.as_deref()) {
+            Ok(s) => s,
+            Err(e) => {
+                eprintln!("[git-diff] {}", e);
+                return 1;
+            }
+        };
+        if sel.all_selected.is_empty() {
+            println!("[git-diff] No changed C++/Rust files to verify in {:?}.", input_path);
+            return 0;
+        }
+        if input_path.is_dir() {
+            let mut ok_all = true;
+            for fpath in &sel.all_selected {
+                let Some(fl) = from.or_else(|| infer_lang(fpath)) else {
+                    continue;
+                };
+                if fpath.extension().and_then(|e| e.to_str()).is_some_and(|e| matches!(e, "h" | "hpp" | "hh" | "hxx")) {
+                    continue;
+                }
+                let tl = to.unwrap_or_else(|| fl.opposite());
+                let Ok(src) = fs::read_to_string(fpath) else {
+                    continue;
+                };
+                let mut fopts = opts.clone();
+                if fl == Language::Cpp {
+                    let bctx = discover_build_context(fpath);
+                    if !bctx.is_empty() {
+                        fopts.preproc_defines = bctx.defines_for_file(fpath);
+                        fopts.include_dirs = bctx.includes_for_file(fpath);
+                    }
+                }
+                let res = match transpile_with_config(&src, fl, tl, &fopts) {
+                    Ok(r) => r,
+                    Err(e) => {
+                        eprintln!("FAIL {:?}: {}", fpath, e);
+                        ok_all = false;
+                        continue;
+                    }
+                };
+                let fvopts = verifier::VerifyOptions {
+                    cpp_std: Some(fopts.cpp_std.clone()),
+                    fuzz_bounds,
+                    sanitizers,
+                    cpp_defines: fopts.preproc_defines.clone(),
+                    cpp_include_dirs: fopts.include_dirs.clone(),
+                    ..Default::default()
+                };
+                let rep = if auto_heal {
+                    verify_with_auto_heal(&src, fl, &res.code, tl, &fvopts, 3).report
+                } else {
+                    verifier::verify_equivalence_with_options(&src, fl, &res.code, tl, &fvopts)
+                };
+                if rep.success {
+                    println!("PASS [git-diff] {:?}", fpath);
+                } else {
+                    eprintln!("FAIL [git-diff] {:?}:\n{}", fpath, rep.error.unwrap_or_default());
+                    ok_all = false;
+                }
+            }
+            return if ok_all { 0 } else { 1 };
+        }
+    }
+
     let from_lang = match from.or_else(|| infer_lang(&input_path)) {
         Some(l) => l,
         None => {
@@ -385,6 +515,14 @@ fn cmd_verify(args: &[String]) -> i32 {
         }
     };
     let to_lang = to.unwrap_or_else(|| from_lang.opposite());
+
+    if from_lang == Language::Cpp {
+        let bctx = discover_build_context(&input_path);
+        if !bctx.is_empty() {
+            opts.preproc_defines = bctx.defines_for_file(&input_path);
+            opts.include_dirs = bctx.includes_for_file(&input_path);
+        }
+    }
 
     let source = match fs::read_to_string(&input_path) {
         Ok(s) => s,
@@ -415,14 +553,31 @@ fn cmd_verify(args: &[String]) -> i32 {
         inputs: input_cases,
         fuzz_bounds,
         sanitizers,
+        cpp_defines: opts.preproc_defines.clone(),
+        cpp_include_dirs: opts.include_dirs.clone(),
     };
-    let rep = verifier::verify_equivalence_with_options(
-        &source,
-        from_lang,
-        &res.code,
-        to_lang,
-        &vopts,
-    );
+    let rep = if auto_heal {
+        let heal = verify_with_auto_heal(&source, from_lang, &res.code, to_lang, &vopts, 3);
+        if !heal.actions.is_empty() {
+            eprintln!(
+                "[auto-heal] Applied {} fix(es) in {} attempt(s):",
+                heal.actions.len(),
+                heal.attempts
+            );
+            for a in &heal.actions {
+                eprintln!("  - [{}] line {:?}: {}", a.rule_id, a.line, a.description_en);
+            }
+        }
+        heal.report
+    } else {
+        verifier::verify_equivalence_with_options(
+            &source,
+            from_lang,
+            &res.code,
+            to_lang,
+            &vopts,
+        )
+    };
     print_verify_details(&rep);
     if rep.success {
         println!(
@@ -453,6 +608,9 @@ fn cmd_batch(args: &[String]) -> i32 {
     let mut naming_override: Option<NamingStyle> = None;
     let mut config_path: Option<PathBuf> = None;
     let mut verify = false;
+    let mut auto_heal = false;
+    let mut use_git_diff = false;
+    let mut git_diff_ref: Option<String> = None;
 
     let mut i = 2;
     while i < args.len() {
@@ -474,6 +632,23 @@ fn cmd_batch(args: &[String]) -> i32 {
                 config_path = args.get(i).map(PathBuf::from);
             }
             "--verify" => verify = true,
+            "--auto-heal" => auto_heal = true,
+            "--git-diff" => {
+                use_git_diff = true;
+                if let Some(next) = args.get(i + 1) {
+                    if !next.starts_with('-') {
+                        git_diff_ref = Some(next.clone());
+                        i += 1;
+                    }
+                }
+            }
+            s if s.starts_with("--git-diff=") => {
+                use_git_diff = true;
+                let r = s.trim_start_matches("--git-diff=");
+                if !r.is_empty() {
+                    git_diff_ref = Some(r.to_string());
+                }
+            }
             flag => {
                 eprintln!("Unknown flag '{}'", flag);
                 return 1;
@@ -497,11 +672,40 @@ fn cmd_batch(args: &[String]) -> i32 {
         opts.naming_style = n;
     }
     let cpp_std = opts.cpp_std.clone();
+    let bctx = discover_build_context(&in_dir);
+    if !bctx.is_empty() {
+        opts.preproc_defines = bctx.defines.clone();
+        opts.include_dirs = bctx.include_dirs.clone();
+    }
 
     if let Err(e) = fs::create_dir_all(&out_dir) {
         eprintln!("Failed to create output dir {:?}: {}", out_dir, e);
         return 1;
     }
+
+    let git_selected_set: Option<std::collections::HashSet<PathBuf>> = if use_git_diff {
+        match select_git_diff_files(&in_dir, git_diff_ref.as_deref()) {
+            Ok(sel) => {
+                if sel.all_selected.is_empty() {
+                    println!("[git-diff] No changed C++/Rust files detected in {:?}.", in_dir);
+                    return 0;
+                }
+                println!(
+                    "[git-diff] Selected {} file(s) ({} changed, {} dependent).",
+                    sel.all_selected.len(),
+                    sel.changed_files.len(),
+                    sel.dependent_files.len()
+                );
+                Some(sel.all_selected.into_iter().collect())
+            }
+            Err(e) => {
+                eprintln!("[git-diff] {}", e);
+                return 1;
+            }
+        }
+    } else {
+        None
+    };
 
     if to_override != Some(Language::Cpp) && oxide_bridge::project::is_multifile_cpp_dir(&in_dir) {
         let mut cpp_files = Vec::new();
@@ -518,7 +722,26 @@ fn cmd_batch(args: &[String]) -> i32 {
                 return 1;
             }
         };
+        let affected_stems: Option<std::collections::HashSet<String>> = git_selected_set.as_ref().map(|set| {
+            set.iter()
+                .filter_map(|p| p.file_stem().and_then(|s| s.to_str()).map(|s| s.to_ascii_lowercase()))
+                .collect()
+        });
+        let mut written_count = 0usize;
         for f in &res.files {
+            if let Some(ref stems) = affected_stems {
+                let rel = f.path.trim_start_matches('/');
+                let fstem = Path::new(rel)
+                    .file_stem()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("")
+                    .to_ascii_lowercase();
+                let is_scaffold = rel == "Cargo.toml" || rel == "src/main.rs" || rel == "src/common.rs";
+                let dest = out_dir.join(rel);
+                if !stems.contains(&fstem) && !(is_scaffold && !dest.exists()) {
+                    continue;
+                }
+            }
             let dest = out_dir.join(f.path.trim_start_matches('/'));
             if let Some(parent) = dest.parent() {
                 let _ = fs::create_dir_all(parent);
@@ -527,7 +750,9 @@ fn cmd_batch(args: &[String]) -> i32 {
                 eprintln!("FAIL writing {:?}: {}", dest, e);
                 return 1;
             }
+            written_count += 1;
         }
+        let _ = written_count;
         if verify {
             let rep = verifier::verify_cpp_project_equivalence_with_std(
                 &cpp_files,
@@ -580,7 +805,26 @@ fn cmd_batch(args: &[String]) -> i32 {
                 return 1;
             }
         };
+        let affected_stems: Option<std::collections::HashSet<String>> = git_selected_set.as_ref().map(|set| {
+            set.iter()
+                .filter_map(|p| p.file_stem().and_then(|s| s.to_str()).map(|s| s.to_ascii_lowercase()))
+                .collect()
+        });
+        let mut written_count = 0usize;
         for f in &res.files {
+            if let Some(ref stems) = affected_stems {
+                let rel = f.path.trim_start_matches('/');
+                let fstem = Path::new(rel)
+                    .file_stem()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("")
+                    .to_ascii_lowercase();
+                let is_scaffold = rel == "Cargo.toml" || rel == "src/main.rs" || rel == "src/common.rs";
+                let dest = out_dir.join(rel);
+                if !stems.contains(&fstem) && !(is_scaffold && !dest.exists()) {
+                    continue;
+                }
+            }
             let dest = out_dir.join(f.path.trim_start_matches('/'));
             if let Some(parent) = dest.parent() {
                 let _ = fs::create_dir_all(parent);
@@ -589,7 +833,9 @@ fn cmd_batch(args: &[String]) -> i32 {
                 eprintln!("FAIL writing {:?}: {}", dest, e);
                 return 1;
             }
+            written_count += 1;
         }
+        let _ = written_count;
         if verify {
             let rep = verifier::verify_rust_project_equivalence(
                 &rs_files,
@@ -639,6 +885,12 @@ fn cmd_batch(args: &[String]) -> i32 {
         if !path.is_file() {
             continue;
         }
+        if let Some(ref set) = git_selected_set {
+            let canon = fs::canonicalize(&path).unwrap_or_else(|_| path.clone());
+            if !set.contains(&canon) {
+                continue;
+            }
+        }
         let Some(from_lang) = infer_lang(&path) else {
             continue;
         };
@@ -668,7 +920,21 @@ fn cmd_batch(args: &[String]) -> i32 {
         }
 
         if verify {
-            let rep = verifier::verify_equivalence(&source, from_lang, &res.code, to_lang);
+            let vopts = verifier::VerifyOptions {
+                cpp_std: Some(opts.cpp_std.clone()),
+                cpp_defines: opts.preproc_defines.clone(),
+                cpp_include_dirs: opts.include_dirs.clone(),
+                ..Default::default()
+            };
+            let rep = if auto_heal {
+                let heal = verify_with_auto_heal(&source, from_lang, &res.code, to_lang, &vopts, 3);
+                if heal.healed {
+                    let _ = fs::write(&out_path, &heal.code);
+                }
+                heal.report
+            } else {
+                verifier::verify_equivalence_with_options(&source, from_lang, &res.code, to_lang, &vopts)
+            };
             if rep.success {
                 passed += 1;
                 println!(
@@ -1108,5 +1374,167 @@ fn cmd_ui(args: &[String]) -> i32 {
         eprintln!("UI server error: {}", e);
         return 1;
     }
+    0
+}
+
+fn cmd_audit(args: &[String]) -> i32 {
+    let mut target: Option<PathBuf> = None;
+    let mut as_json = false;
+    let mut config_path: Option<PathBuf> = None;
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--json" => as_json = true,
+            "--config" => {
+                i += 1;
+                config_path = args.get(i).map(PathBuf::from);
+            }
+            flag if flag.starts_with('-') => {
+                eprintln!("Unknown flag '{}'", flag);
+                return 1;
+            }
+            p => target = Some(PathBuf::from(p)),
+        }
+        i += 1;
+    }
+    let Some(path) = target else {
+        eprintln!("Usage: oxide-bridge audit <path> [--json] [--config <path>]");
+        return 1;
+    };
+    let cfg = match resolve_effective_config(config_path.as_deref(), Some(&path)) {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("Config error: {}", e);
+            return 1;
+        }
+    };
+    match audit_path(&path, &cfg.ignore_dirs) {
+        Ok(rep) => {
+            if as_json {
+                println!("{}", audit_report_to_json(&rep).to_json_string());
+            } else {
+                print!("{}", format_audit_table(&rep));
+            }
+            0
+        }
+        Err(e) => {
+            eprintln!("Audit error: {}", e);
+            1
+        }
+    }
+}
+
+fn cmd_hybrid(args: &[String]) -> i32 {
+    let mut project_dir: Option<PathBuf> = None;
+    let mut out_dir: Option<PathBuf> = None;
+    let mut convert_mods: Vec<String> = Vec::new();
+    let mut cpp_std_override: Option<String> = None;
+    let mut config_path: Option<PathBuf> = None;
+
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--convert" => {
+                i += 1;
+                if let Some(list) = args.get(i) {
+                    for m in list.split(',') {
+                        let t = m.trim();
+                        if !t.is_empty() {
+                            convert_mods.push(t.to_string());
+                        }
+                    }
+                }
+            }
+            "-o" | "--output" => {
+                i += 1;
+                out_dir = args.get(i).map(PathBuf::from);
+            }
+            "--cpp-std" => {
+                i += 1;
+                cpp_std_override = args.get(i).cloned();
+            }
+            "--config" => {
+                i += 1;
+                config_path = args.get(i).map(PathBuf::from);
+            }
+            flag if flag.starts_with('-') => {
+                eprintln!("Unknown flag '{}'", flag);
+                return 1;
+            }
+            p => project_dir = Some(PathBuf::from(p)),
+        }
+        i += 1;
+    }
+
+    let Some(in_dir) = project_dir else {
+        eprintln!("Usage: oxide-bridge hybrid <project_dir> --convert <mod1,mod2> [-o <output_dir>]");
+        return 1;
+    };
+    if convert_mods.is_empty() {
+        eprintln!("Missing --convert <modules>");
+        return 1;
+    }
+    let dest_dir = out_dir.unwrap_or_else(|| PathBuf::from("generated/hybrid"));
+    let cfg = match resolve_effective_config(config_path.as_deref(), Some(&in_dir)) {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("Config error: {}", e);
+            return 1;
+        }
+    };
+    let mut opts = TranspileOptions::from(&cfg);
+    if let Some(s) = cpp_std_override {
+        opts.cpp_std = s;
+    }
+    let bctx = discover_build_context(&in_dir);
+    if !bctx.is_empty() {
+        opts.preproc_defines = bctx.defines;
+        opts.include_dirs = bctx.include_dirs;
+    }
+
+    let mut cpp_files = Vec::new();
+    oxide_bridge::project::collect_project_dir_files_with_ignores(
+        &in_dir,
+        &in_dir,
+        &cfg.ignore_dirs,
+        &mut cpp_files,
+    );
+    let project_name = in_dir
+        .file_name()
+        .and_then(|s| s.to_str())
+        .filter(|s| !s.is_empty())
+        .unwrap_or("oxide_hybrid");
+
+    let res = match generate_hybrid_project(project_name, &cpp_files, &convert_mods, &opts) {
+        Ok(r) => r,
+        Err(e) => {
+            eprintln!("Hybrid generation error: {}", e);
+            return 1;
+        }
+    };
+
+    for f in &res.files {
+        let dest = dest_dir.join(f.path.trim_start_matches('/'));
+        if let Some(parent) = dest.parent() {
+            let _ = fs::create_dir_all(parent);
+        }
+        if let Err(e) = fs::write(&dest, &f.content) {
+            eprintln!("Failed to write {:?}: {}", dest, e);
+            return 1;
+        }
+    }
+
+    println!(
+        "Hybrid project generated at {:?}:\n  Converted Rust modules: {}\n  Retained C++ files: {}\n  Exported FFI symbols: {}\n  Total files written: {}",
+        dest_dir,
+        res.converted_modules.join(", "),
+        res.kept_cpp_files.join(", "),
+        if res.exported_symbols.is_empty() {
+            "(none)".to_string()
+        } else {
+            res.exported_symbols.join(", ")
+        },
+        res.files.len()
+    );
     0
 }

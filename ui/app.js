@@ -14,6 +14,8 @@
       nav_ir: "IR Inspector",
       nav_graph: "Dependency Graph",
       nav_diff: "Diff",
+      nav_audit: "Audit",
+      nav_benchmark: "Benchmark",
       nav_batch: "Batch",
       live_title: "Transpile live while typing (120ms debounce)",
       live_label: "Live",
@@ -200,6 +202,49 @@
       proj_rs_group: "Rust Crate → C++",
       rust_crate_badge: "Rust Crate",
       cpp_proj_badge: "C++ Project",
+      setting_cpp_exceptions: "Rust Result → C++ try/catch exceptions",
+      verify_auto_heal: "Auto-Heal",
+      verify_auto_heal_title: "Automatically repair common compiler errors (up to 3 attempts)",
+      heal_applied_heading: "Auto-Heal Applied ({count} fix(es) in {attempts} attempt(s)):",
+      audit_title: "Migration Readiness & Risk Audit",
+      audit_dir_label: "Target Path (Folder or File)",
+      audit_btn_run: "Audit Folder",
+      audit_btn_editor: "Audit Current Editor",
+      audit_kpi_files: "Files Scanned",
+      audit_kpi_score: "Avg. Compatibility",
+      audit_kpi_diff: "Overall Difficulty",
+      audit_kpi_risk: "High-Risk Files",
+      audit_th_file: "File",
+      audit_th_lang: "Language",
+      audit_th_score: "Score (0–100)",
+      audit_th_diff: "Difficulty",
+      audit_th_issues: "Detected Risks",
+      audit_empty: "Select a folder or click Audit Current Editor to scan migration readiness.",
+      diff_low: "Low",
+      diff_medium: "Medium",
+      diff_high: "High",
+      audit_clean: "Clean — no major risks",
+      audit_err: "Audit failed",
+      explain_label: "Explain",
+      explain_title: "Highlight & explain why constructs were translated this way",
+      explain_cat_zero_copy: "Zero-Copy",
+      explain_cat_exception: "Error Handling",
+      explain_cat_concurrency: "Concurrency",
+      explain_cat_raii: "RAII / Ownership",
+      explain_cat_mutability: "Mutability",
+      explain_cat_polymorphism: "Polymorphism",
+      nav_benchmark: "Benchmark",
+      bench_explorer_title: "Example & Benchmark Explorer",
+      bench_current_btn: "Benchmark Current Code",
+      bench_search_placeholder: "Filter examples...",
+      bench_empty_hint: "Select an example from the left or click \"Benchmark Current Code\" to compare C++ vs Rust compile time, execution speed, and binary size.",
+      bench_cat_all: "All",
+      bench_btn_load: "Load",
+      bench_btn_run: "Benchmark",
+      bench_running: "BENCHMARKING...",
+      bench_transpile_time: "Transpile: {us} µs",
+      bench_verified_ok: "VERIFIED ✓",
+      bench_verified_fail: "FAILED ✕",
     },
     tr: {
       brand_sub: "C++ ↔ Rust Stüdyo",
@@ -213,6 +258,8 @@
       nav_ir: "IR İnceleyici",
       nav_graph: "Bağımlılık Grafiği",
       nav_diff: "Karşılaştır",
+      nav_audit: "Denetim",
+      nav_benchmark: "Kıyaslama",
       nav_batch: "Toplu Çeviri",
       live_title: "Yazarken anlık çevir (120ms debounce)",
       live_label: "Canlı Çeviri",
@@ -399,6 +446,49 @@
       diff_config_b: "Yapılandırma B (Sağ)",
       diff_strict_short: "Katı Güvenlik",
       diff_empty: "Ayarlar arası farkları görmek için Dönüştürücüye kod girip Karşılaştır'a tıklayın.",
+      setting_cpp_exceptions: "Rust Result → C++ try/catch istisnaları",
+      verify_auto_heal: "Otomatik Onar",
+      verify_auto_heal_title: "Yaygın derleme hatalarını otomatik onar (en fazla 3 deneme)",
+      heal_applied_heading: "Otomatik Onarım Uygulandı ({attempts} denemede {count} düzeltme):",
+      audit_title: "Geçiş Hazırlık ve Risk Denetimi",
+      audit_dir_label: "Hedef Yol (Klasör veya Dosya)",
+      audit_btn_run: "Klasörü Denetle",
+      audit_btn_editor: "Aktif Kodu Denetle",
+      audit_kpi_files: "Taranan Dosya",
+      audit_kpi_score: "Ort. Uyumluluk",
+      audit_kpi_diff: "Genel Zorluk",
+      audit_kpi_risk: "Yüksek Riskli Dosya",
+      audit_th_file: "Dosya",
+      audit_th_lang: "Dil",
+      audit_th_score: "Skor (0–100)",
+      audit_th_diff: "Zorluk",
+      audit_th_issues: "Tespit Edilen Riskler",
+      audit_empty: "Geçiş hazırlığını taramak için bir klasör seçin veya Aktif Kodu Denetle'ye tıklayın.",
+      diff_low: "Düşük",
+      diff_medium: "Orta",
+      diff_high: "Yüksek",
+      audit_clean: "Temiz — önemli risk yok",
+      audit_err: "Denetim hatası",
+      explain_label: "Açıklama",
+      explain_title: "Yapıların neden bu şekilde çevrildiğini vurgula ve açıkla",
+      explain_cat_zero_copy: "Sıfır Kopya",
+      explain_cat_exception: "Hata Yönetimi",
+      explain_cat_concurrency: "Eşzamanlılık",
+      explain_cat_raii: "RAII / Sahiplik",
+      explain_cat_mutability: "Değiştirilebilirlik",
+      explain_cat_polymorphism: "Çok Biçimlilik",
+      nav_benchmark: "Kıyaslama",
+      bench_explorer_title: "Örnek ve Kıyaslama Gezgini",
+      bench_current_btn: "Aktif Kodu Kıyasla",
+      bench_search_placeholder: "Örneklerde ara...",
+      bench_empty_hint: "C++ ve Rust derleme süresi, çalışma hızı ve ikili dosya boyutunu kıyaslamak için soldan bir örnek seçin veya \"Aktif Kodu Kıyasla\"ya tıklayın.",
+      bench_cat_all: "Tümü",
+      bench_btn_load: "Yükle",
+      bench_btn_run: "Kıyasla",
+      bench_running: "KIYASLANIYOR...",
+      bench_transpile_time: "Çeviri: {us} µs",
+      bench_verified_ok: "DOĞRULANDI ✓",
+      bench_verified_fail: "BAŞARISIZ ✕",
     },
   };
 
@@ -422,6 +512,11 @@
     lastResultCode: "",
     sourceMap: [],
     irNodes: [],
+    explanations: [],
+    explainMode: false,
+    exampleCategories: [],
+    benchCategory: "all",
+    benchHistory: [],
     activeIrId: null,
     singleCode: "",
     singleFrom: "cpp",
@@ -433,6 +528,7 @@
     autoFormat: localStorage.getItem("oxide_auto_format") === "true",
     strictSafe: localStorage.getItem("oxide_strict_safe") === "true",
     preserveComments: localStorage.getItem("oxide_preserve_comments") !== "false",
+    cppExceptions: localStorage.getItem("oxide_cpp_exceptions") === "true",
     lastQuality: null,
     pendingUpdate: null,
     updateInstalling: false,
@@ -452,6 +548,7 @@
   const settingAutoFormat = document.getElementById("setting-auto-format");
   const settingStrictSafe = document.getElementById("setting-strict-safe");
   const settingPreserveComments = document.getElementById("setting-preserve-comments");
+  const settingCppExceptions = document.getElementById("setting-cpp-exceptions");
   const appVersionChip = document.getElementById("app-version-chip");
   const checkUpdateBtn = document.getElementById("check-update-btn");
   const updateStatus = document.getElementById("update-status");
@@ -798,7 +895,70 @@
     dstHighlightCode.innerHTML = wrapHighlightedLines(highlightCode(code, state.to));
     const lines = updateGutter(dstGutter, code);
     dstMeta.textContent = t("meta_lines_chars", { lines, chars: code.length });
+    applyExplainMarkers();
   }
+
+  const explainToggle = document.getElementById("explain-mode-toggle");
+  const explainPopover = document.getElementById("explain-popover");
+
+  function applyExplainMarkers() {
+    const lineEls = dstHighlightCode.querySelectorAll(".code-line");
+    lineEls.forEach((el) => {
+      el.classList.remove("explain-line");
+      delete el.dataset.explainIdx;
+    });
+    if (!state.explainMode || !state.explanations || state.explanations.length === 0) {
+      if (explainPopover) explainPopover.classList.add("hidden");
+      return;
+    }
+    state.explanations.forEach((exp, idx) => {
+      for (let ln = exp.target_line_start; ln <= exp.target_line_end; ln++) {
+        const el = lineEls[ln - 1];
+        if (el) {
+          el.classList.add("explain-line");
+          el.dataset.explainIdx = String(idx);
+        }
+      }
+    });
+  }
+
+  function showExplainPopover(exp, anchorEl) {
+    if (!explainPopover || !exp) return;
+    const catKey = `explain_cat_${exp.category}`;
+    const catLabel = t(catKey) !== catKey ? t(catKey) : exp.category;
+    const title = state.uiLang === "tr" ? exp.title_tr : exp.title_en;
+    const reason = state.uiLang === "tr" ? exp.reason_tr : exp.reason_en;
+    explainPopover.innerHTML = `
+      <div class="explain-pop-head">
+        <span class="explain-cat-pill">${escapeHtml(catLabel)}</span>
+        <span class="meta-chip">L${exp.target_line_start}</span>
+      </div>
+      <div class="explain-pop-title">${escapeHtml(title)}</div>
+      <div class="explain-pop-reason">${escapeHtml(reason)}</div>
+    `;
+    const top = anchorEl ? Math.max(8, anchorEl.offsetTop - dstHighlight.scrollTop + 22) : 12;
+    explainPopover.style.top = `${top}px`;
+    explainPopover.classList.remove("hidden");
+  }
+
+  if (explainToggle) {
+    explainToggle.addEventListener("change", () => {
+      state.explainMode = explainToggle.checked;
+      applyExplainMarkers();
+    });
+  }
+
+  dstHighlightCode.addEventListener("click", (e) => {
+    if (!state.explainMode) return;
+    const lineEl = e.target.closest(".code-line.explain-line");
+    if (!lineEl) {
+      if (explainPopover) explainPopover.classList.add("hidden");
+      return;
+    }
+    const idx = Number(lineEl.dataset.explainIdx);
+    const exp = state.explanations[idx];
+    if (exp) showExplainPopover(exp, lineEl);
+  });
 
   function syncLangUI() {
     const isCpp = state.from === "cpp";
@@ -861,6 +1021,7 @@
       auto_format: state.autoFormat,
       strict_safe: state.strictSafe,
       preserve_comments: state.preserveComments,
+      cpp_exceptions: state.cppExceptions,
     };
   }
 
@@ -869,6 +1030,14 @@
   settingAutoFormat.checked = state.autoFormat;
   settingStrictSafe.checked = state.strictSafe;
   settingPreserveComments.checked = state.preserveComments;
+  if (settingCppExceptions) {
+    settingCppExceptions.checked = state.cppExceptions;
+    settingCppExceptions.addEventListener("change", () => {
+      state.cppExceptions = settingCppExceptions.checked;
+      localStorage.setItem("oxide_cpp_exceptions", String(state.cppExceptions));
+      scheduleLiveTranspile();
+    });
+  }
 
   settingsToggle.addEventListener("click", (e) => {
     e.stopPropagation();
@@ -1502,6 +1671,7 @@
       if (data.ok) {
         state.sourceMap = data.source_map || [];
         state.irNodes = data.ir_nodes || [];
+        state.explanations = data.explanations || [];
         renderTarget(data.code);
         renderQualityBadge(data.quality);
         statParse.textContent = `${data.stats.parse_us} µs`;
@@ -1545,9 +1715,12 @@
 
     const verifyFuzzEl = document.getElementById("verify-fuzz-bounds");
     const verifySanEl = document.getElementById("verify-sanitizers");
+    const verifyAutoHealEl = document.getElementById("verify-auto-heal");
     const verifyInputsEl = document.getElementById("verify-inputs");
+    const verifyHealBox = document.getElementById("verify-heal-box");
     const verifySanBox = document.getElementById("verify-sanitizer-box");
     const verifyCasesBox = document.getElementById("verify-cases-box");
+    if (verifyHealBox) { verifyHealBox.classList.add("hidden"); verifyHealBox.textContent = ""; }
     if (verifySanBox) { verifySanBox.classList.add("hidden"); verifySanBox.textContent = ""; }
     if (verifyCasesBox) { verifyCasesBox.classList.add("hidden"); verifyCasesBox.textContent = ""; }
 
@@ -1562,6 +1735,7 @@
         to: state.to,
         fuzz_bounds: Boolean(verifyFuzzEl && verifyFuzzEl.checked),
         sanitizers: Boolean(verifySanEl && verifySanEl.checked),
+        auto_heal: Boolean(verifyAutoHealEl && verifyAutoHealEl.checked),
         inputs: rawInputs,
         ...getTranspileOptions(),
       });
@@ -1578,6 +1752,19 @@
 
       renderTarget(data.transpiled_code);
       if (data.quality) renderQualityBadge(data.quality);
+      if (verifyHealBox && data.heal_actions && data.heal_actions.length > 0) {
+        const header = t("heal_applied_heading", {
+          count: data.heal_actions.length,
+          attempts: data.heal_attempts || 1,
+        });
+        const lines = data.heal_actions.map((a) => {
+          const desc = state.uiLang === "tr" ? a.description_tr : a.description_en;
+          const loc = a.line ? `L${a.line}` : "";
+          return `• [${a.rule_id}${loc ? " " + loc : ""}] ${desc}`;
+        });
+        verifyHealBox.textContent = `${header}\n${lines.join("\n")}`;
+        verifyHealBox.classList.remove("hidden");
+      }
       const v = data.verify;
       verifyTimes.textContent = t("verify_times_single", {
         orig: v.orig_compile_ms,
@@ -1690,6 +1877,8 @@
       const data = await res.json();
       if (!data.ok) return;
       state.examples = data.examples || [];
+      state.exampleCategories = data.categories || [];
+      renderBenchExplorer();
 
       const cppGroup = document.createElement("optgroup");
       cppGroup.dataset.group = "cpp";
@@ -2954,6 +3143,307 @@
       runDiff();
     });
   });
+
+  // --- Audit View ---
+  const auditPathInput = document.getElementById("audit-path-input");
+  const auditPickBtn = document.getElementById("audit-pick-btn");
+  const auditRunBtn = document.getElementById("audit-run-btn");
+  const auditEditorBtn = document.getElementById("audit-editor-btn");
+  const auditKpis = document.getElementById("audit-kpis");
+  const auditKpiFiles = document.getElementById("audit-kpi-files");
+  const auditKpiScore = document.getElementById("audit-kpi-score");
+  const auditKpiDiff = document.getElementById("audit-kpi-diff");
+  const auditKpiRisk = document.getElementById("audit-kpi-risk");
+  const auditTbody = document.getElementById("audit-tbody");
+
+  function diffLabel(d) {
+    if (d === "low") return t("diff_low");
+    if (d === "medium") return t("diff_medium");
+    return t("diff_high");
+  }
+
+  function renderAuditReport(rep) {
+    if (!auditKpis || !auditTbody) return;
+    auditKpis.classList.remove("hidden");
+    auditKpiFiles.textContent = String(rep.total_files || 0);
+    auditKpiScore.textContent = `${rep.avg_score ?? 0}/100`;
+    auditKpiDiff.textContent = diffLabel(rep.overall_difficulty || "low");
+    auditKpiRisk.textContent = String(rep.high_risk_files || 0);
+
+    auditTbody.innerHTML = "";
+    const files = rep.files || [];
+    if (files.length === 0) {
+      const tr = document.createElement("tr");
+      tr.innerHTML = `<td colspan="5" class="empty-row">${escapeHtml(t("audit_empty"))}</td>`;
+      auditTbody.appendChild(tr);
+      return;
+    }
+    for (const f of files) {
+      const tr = document.createElement("tr");
+      const issues = f.issues || [];
+      const scoreClass = f.score >= 80 ? "low" : f.score >= 55 ? "medium" : "high";
+      const issuesHtml = issues.length === 0
+        ? `<span class="audit-clean">${escapeHtml(t("audit_clean"))}</span>`
+        : `<ul class="audit-issues-list">${issues
+            .map((iss) => {
+              const msg = state.uiLang === "tr" ? iss.message_tr : iss.message_en;
+              return `<li><span class="audit-sev ${escapeHtml(iss.severity)}">L${iss.line}</span> ${escapeHtml(msg)}</li>`;
+            })
+            .join("")}</ul>`;
+      tr.innerHTML = `
+        <td class="mono">${escapeHtml(f.path)}</td>
+        <td>${escapeHtml(f.language)}</td>
+        <td>
+          <div class="score-meter">
+            <div class="score-bar-track"><div class="score-bar-fill ${scoreClass}" style="width:${f.score}%"></div></div>
+            <span class="mono">${f.score}</span>
+          </div>
+        </td>
+        <td><span class="diff-pill diff-${escapeHtml(f.difficulty)}">${escapeHtml(diffLabel(f.difficulty))}</span></td>
+        <td>${issuesHtml}</td>
+      `;
+      auditTbody.appendChild(tr);
+    }
+  }
+
+  async function runAudit(payload) {
+    try {
+      const data = await apiPost("/api/audit", payload);
+      if (!data.ok) {
+        toast(`${t("audit_err")}: ${data.error || ""}`, true);
+        return;
+      }
+      renderAuditReport(data);
+    } catch (e) {
+      toast(`${t("audit_err")}: ${String(e)}`, true);
+    }
+  }
+
+  document.querySelectorAll(".audit-preset-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      if (auditPathInput) auditPathInput.value = btn.dataset.path || "";
+      runAudit({ path: btn.dataset.path || "" });
+    });
+  });
+
+  if (auditPickBtn) {
+    auditPickBtn.addEventListener("click", async () => {
+      const picked = await pickFolderPath(t("batch_pick_in_title"));
+      if (picked && auditPathInput) {
+        auditPathInput.value = picked;
+        runAudit({ path: picked });
+      }
+    });
+  }
+
+  if (auditRunBtn) {
+    auditRunBtn.addEventListener("click", () => {
+      const p = auditPathInput ? auditPathInput.value.trim() : "";
+      if (p) runAudit({ path: p });
+    });
+  }
+
+  if (auditEditorBtn) {
+    auditEditorBtn.addEventListener("click", () => {
+      if (state.mode === "project" && state.projectFiles.length > 0) {
+        runAudit({ project_name: state.projectName, files: state.projectFiles });
+      } else {
+        runAudit({ code: srcEditor.value || "", from: state.from });
+      }
+    });
+  }
+
+  // --- Benchmark & Example Explorer ---
+  const benchSearchInput = document.getElementById("bench-search-input");
+  const benchCatPills = document.getElementById("bench-cat-pills");
+  const benchExampleList = document.getElementById("bench-example-list");
+  const benchCurrentBtn = document.getElementById("bench-current-btn");
+  const benchStatusPill = document.getElementById("bench-status-pill");
+  const benchEmptyCard = document.getElementById("bench-empty-card");
+  const benchChartsWrap = document.getElementById("bench-charts-wrap");
+  const benchSummaryBar = document.getElementById("bench-summary-bar");
+  const benchSvgGrid = document.getElementById("bench-svg-grid");
+  const benchErrorBox = document.getElementById("bench-error-box");
+  const benchHistoryWrap = document.getElementById("bench-history-wrap");
+  const benchHistoryTbody = document.getElementById("bench-history-tbody");
+
+  function renderBenchExplorer() {
+    if (!benchCatPills || !benchExampleList) return;
+    const cats = state.exampleCategories || [];
+    benchCatPills.innerHTML = "";
+    const allPill = document.createElement("button");
+    allPill.type = "button";
+    allPill.className = `bench-cat-pill${state.benchCategory === "all" ? " active" : ""}`;
+    allPill.textContent = t("bench_cat_all");
+    allPill.addEventListener("click", () => {
+      state.benchCategory = "all";
+      renderBenchExplorer();
+    });
+    benchCatPills.appendChild(allPill);
+
+    for (const c of cats) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = `bench-cat-pill${state.benchCategory === c.id ? " active" : ""}`;
+      btn.textContent = state.uiLang === "tr" ? c.label_tr : c.label_en;
+      btn.addEventListener("click", () => {
+        state.benchCategory = c.id;
+        renderBenchExplorer();
+      });
+      benchCatPills.appendChild(btn);
+    }
+
+    const query = (benchSearchInput && benchSearchInput.value || "").trim().toLowerCase();
+    benchExampleList.innerHTML = "";
+    for (const c of cats) {
+      if (state.benchCategory !== "all" && state.benchCategory !== c.id) continue;
+      for (const item of c.items || []) {
+        if (query && !item.name.toLowerCase().includes(query) && !item.path.toLowerCase().includes(query)) {
+          continue;
+        }
+        const row = document.createElement("div");
+        row.className = "bench-ex-row";
+        row.innerHTML = `
+          <div class="bench-ex-info">
+            <div class="bench-ex-name">${escapeHtml(item.name)}</div>
+            <div class="bench-ex-meta">${escapeHtml(item.from.toUpperCase())} → ${escapeHtml(item.to.toUpperCase())}${item.kind === "project" ? " · Multi" : ""}</div>
+          </div>
+          <div class="bench-ex-actions">
+            <button type="button" class="btn-mini bench-load-btn">${escapeHtml(t("bench_btn_load"))}</button>
+            <button type="button" class="btn-mini btn-accent bench-go-btn">${escapeHtml(t("bench_btn_run"))}</button>
+          </div>
+        `;
+        row.querySelector(".bench-load-btn").addEventListener("click", async () => {
+          if (item.kind === "project") {
+            await loadProjectExampleById(item.name);
+          } else {
+            await loadExampleByPath(item.path);
+          }
+          const tab = document.querySelector('.nav-tab[data-view="transpiler"]');
+          if (tab) tab.click();
+        });
+        row.querySelector(".bench-go-btn").addEventListener("click", () => {
+          runBenchmarkRequest({ path: item.path, kind: item.kind, cpp_std: state.cppStd });
+        });
+        benchExampleList.appendChild(row);
+      }
+    }
+  }
+
+  function buildSvgBarChart(title, cppVal, rustVal, unit, fmtFn) {
+    const maxVal = Math.max(cppVal, rustVal, 1);
+    const maxBarW = 220;
+    const cppW = Math.max(8, Math.round((cppVal / maxVal) * maxBarW));
+    const rustW = Math.max(8, Math.round((rustVal / maxVal) * maxBarW));
+    return `
+      <div class="bench-svg-card">
+        <div class="bench-svg-title">${escapeHtml(title)}</div>
+        <svg viewBox="0 0 360 92" class="bench-svg" role="img" aria-label="${escapeHtml(title)}">
+          <text x="4" y="28" class="svg-lbl">C++20</text>
+          <rect x="64" y="14" width="${maxBarW}" height="18" rx="4" class="svg-track"></rect>
+          <rect x="64" y="14" width="${cppW}" height="18" rx="4" class="svg-bar-cpp"></rect>
+          <text x="${70 + cppW}" y="28" class="svg-val">${escapeHtml(fmtFn(cppVal, unit))}</text>
+
+          <text x="4" y="66" class="svg-lbl">Rust</text>
+          <rect x="64" y="52" width="${maxBarW}" height="18" rx="4" class="svg-track"></rect>
+          <rect x="64" y="52" width="${rustW}" height="18" rx="4" class="svg-bar-rust"></rect>
+          <text x="${70 + rustW}" y="66" class="svg-val">${escapeHtml(fmtFn(rustVal, unit))}</text>
+        </svg>
+      </div>
+    `;
+  }
+
+  function renderBenchmarkResult(d) {
+    if (!benchChartsWrap || !benchSvgGrid) return;
+    if (benchEmptyCard) benchEmptyCard.classList.add("hidden");
+    benchChartsWrap.classList.remove("hidden");
+
+    if (benchStatusPill) {
+      benchStatusPill.classList.remove("hidden", "pass", "fail");
+      benchStatusPill.classList.add(d.verified ? "pass" : "fail");
+      benchStatusPill.textContent = d.verified ? t("bench_verified_ok") : t("bench_verified_fail");
+    }
+    if (benchSummaryBar) {
+      benchSummaryBar.innerHTML = `
+        <strong>${escapeHtml(d.name || "benchmark")}</strong>
+        <span class="meta-chip">${escapeHtml((d.from || "").toUpperCase())} → ${escapeHtml((d.to || "").toUpperCase())}</span>
+        <span class="meta-chip">${escapeHtml(t("bench_transpile_time", { us: d.transpile_us || 0 }))}</span>
+      `;
+    }
+
+    const fmtNum = (v, unit) => `${v} ${unit}`;
+    benchSvgGrid.innerHTML =
+      buildSvgBarChart(t("bench_compile"), d.cpp_compile_ms || 0, d.rust_compile_ms || 0, "ms", fmtNum) +
+      buildSvgBarChart(t("bench_runtime"), d.cpp_run_us || 0, d.rust_run_us || 0, "µs", fmtNum) +
+      buildSvgBarChart(t("bench_size"), d.cpp_bin_kb || 0, d.rust_bin_kb || 0, "KB", fmtNum);
+
+    if (benchErrorBox) {
+      if (d.error) {
+        benchErrorBox.textContent = d.error;
+        benchErrorBox.classList.remove("hidden");
+      } else {
+        benchErrorBox.classList.add("hidden");
+      }
+    }
+
+    state.benchHistory.unshift(d);
+    if (state.benchHistory.length > 10) state.benchHistory.pop();
+    if (benchHistoryWrap && benchHistoryTbody) {
+      benchHistoryWrap.classList.remove("hidden");
+      benchHistoryTbody.innerHTML = state.benchHistory
+        .map(
+          (h) => `
+          <tr>
+            <td class="mono">${escapeHtml(h.name)}</td>
+            <td class="mono">${h.cpp_compile_ms}ms / ${h.cpp_run_us}µs / ${h.cpp_bin_kb}KB</td>
+            <td class="mono">${h.rust_compile_ms}ms / ${h.rust_run_us}µs / ${h.rust_bin_kb}KB</td>
+            <td><span class="status-pill ${h.verified ? "pass" : "fail"}">${escapeHtml(h.verified ? t("bench_verified_ok") : t("bench_verified_fail"))}</span></td>
+          </tr>
+        `
+        )
+        .join("");
+    }
+  }
+
+  async function runBenchmarkRequest(payload) {
+    if (benchStatusPill) {
+      benchStatusPill.classList.remove("hidden", "pass", "fail");
+      benchStatusPill.textContent = t("bench_running");
+    }
+    try {
+      const data = await apiPost("/api/benchmark", payload);
+      if (!data.ok) {
+        toast(data.error || "Benchmark failed", "err");
+        if (benchStatusPill) {
+          benchStatusPill.classList.add("fail");
+          benchStatusPill.textContent = t("bench_verified_fail");
+        }
+        return;
+      }
+      renderBenchmarkResult(data);
+    } catch (e) {
+      toast(String(e), "err");
+    }
+  }
+
+  if (benchSearchInput) {
+    benchSearchInput.addEventListener("input", renderBenchExplorer);
+  }
+  if (benchCurrentBtn) {
+    benchCurrentBtn.addEventListener("click", () => {
+      const code = srcEditor.value || "";
+      if (!code.trim()) {
+        toast(t("verify_enter_code"), "err");
+        return;
+      }
+      runBenchmarkRequest({
+        code,
+        from: state.from,
+        to: state.to,
+        cpp_std: state.cppStd,
+      });
+    });
+  }
 
   // Init
   applyUiLanguage(state.uiLang);

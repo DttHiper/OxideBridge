@@ -1,4 +1,5 @@
 use crate::diagnostics::Language;
+use std::collections::BTreeMap;
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -36,6 +37,8 @@ pub struct VerifyOptions {
     pub inputs: Vec<(String, String)>,
     pub fuzz_bounds: bool,
     pub sanitizers: bool,
+    pub cpp_defines: BTreeMap<String, Option<String>>,
+    pub cpp_include_dirs: Vec<PathBuf>,
 }
 
 #[derive(Debug, Clone)]
@@ -129,7 +132,8 @@ pub fn verify_equivalence_with_options(
         return fail_report(format!("Failed to write target source: {}", e));
     }
 
-    let (orig_compile_ms, orig_err) = compile_file(&orig_src, &orig_bin, from, std_flag);
+    let (orig_compile_ms, orig_err) =
+        compile_file_with_ctx(&orig_src, &orig_bin, from, std_flag, &opts.cpp_defines, &opts.cpp_include_dirs);
     if let Some(err) = orig_err {
         let _ = fs::remove_dir_all(&tmp_dir);
         return fail_report(format!(
@@ -139,7 +143,8 @@ pub fn verify_equivalence_with_options(
         ));
     }
 
-    let (target_compile_ms, target_err) = compile_file(&target_src, &target_bin, to, std_flag);
+    let (target_compile_ms, target_err) =
+        compile_file_with_ctx(&target_src, &target_bin, to, std_flag, &opts.cpp_defines, &opts.cpp_include_dirs);
     if let Some(err) = target_err {
         let _ = fs::remove_dir_all(&tmp_dir);
         return fail_report(format!(
@@ -748,7 +753,19 @@ fn find_compiler(name: &str) -> PathBuf {
     PathBuf::from(name)
 }
 
+#[allow(dead_code)]
 fn compile_file(src: &Path, out: &Path, lang: Language, std_flag: &str) -> (u128, Option<String>) {
+    compile_file_with_ctx(src, out, lang, std_flag, &BTreeMap::new(), &[])
+}
+
+fn compile_file_with_ctx(
+    src: &Path,
+    out: &Path,
+    lang: Language,
+    std_flag: &str,
+    cpp_defines: &BTreeMap<String, Option<String>>,
+    cpp_include_dirs: &[PathBuf],
+) -> (u128, Option<String>) {
     let t0 = Instant::now();
     let output = match lang {
         Language::Rust => new_cmd(find_compiler("rustc"))
@@ -757,15 +774,24 @@ fn compile_file(src: &Path, out: &Path, lang: Language, std_flag: &str) -> (u128
             .arg("-o")
             .arg(out)
             .output(),
-        Language::Cpp => new_cmd(find_compiler("clang++"))
-            .arg(std_flag)
-            .arg("-O2")
-            .arg("-Wall")
-            .arg("-Wextra")
-            .arg(src)
-            .arg("-o")
-            .arg(out)
-            .output(),
+        Language::Cpp => {
+            let mut cmd = new_cmd(find_compiler("clang++"));
+            cmd.arg(std_flag).arg("-O2").arg("-Wall").arg("-Wextra");
+            for (k, v) in cpp_defines {
+                match v {
+                    Some(val) => {
+                        cmd.arg(format!("-D{}={}", k, val));
+                    }
+                    None => {
+                        cmd.arg(format!("-D{}", k));
+                    }
+                }
+            }
+            for inc in cpp_include_dirs {
+                cmd.arg("-I").arg(inc);
+            }
+            cmd.arg(src).arg("-o").arg(out).output()
+        }
     };
     let ms = t0.elapsed().as_millis();
 

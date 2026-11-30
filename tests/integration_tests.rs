@@ -1694,6 +1694,7 @@ fn test_multi_input_fuzz_bounds_and_sanitizers() {
         inputs: vec![("custom1".to_string(), "42\n".to_string())],
         fuzz_bounds: true,
         sanitizers: true,
+        ..Default::default()
     };
     let rep = oxide_bridge::verifier::verify_equivalence_with_options(
         &cpp_src,

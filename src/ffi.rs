@@ -34,7 +34,15 @@ fn c_ffi_type(ty: &Type) -> String {
         Type::USize => "size_t".to_string(),
         Type::F32 => "float".to_string(),
         Type::F64 => "double".to_string(),
-        Type::StaticStr => "const char*".to_string(),
+        Type::StaticStr | Type::StrSlice { .. } => "const char*".to_string(),
+        Type::Slice { inner, mutable, .. } => {
+            if *mutable {
+                format!("{}*", c_ffi_type(inner))
+            } else {
+                format!("const {}*", c_ffi_type(inner))
+            }
+        }
+        Type::Cow { .. } => "const char*".to_string(),
         Type::RawPtr { inner, mutable } => {
             if *mutable {
                 format!("{}*", c_ffi_type(inner))

@@ -1,0 +1,258 @@
+use oxide_bridge::audit::{audit_path, format_audit_table};
+use oxide_bridge::auto_heal::verify_with_auto_heal;
+use oxide_bridge::build_meta::{discover_build_context, parse_cmake_lists, parse_compile_commands};
+use oxide_bridge::diagnostics::Language;
+use oxide_bridge::git_diff::select_git_diff_files;
+use oxide_bridge::hybrid::generate_hybrid_project;
+use oxide_bridge::json::{parse_json, JsonValue};
+use oxide_bridge::project::{collect_project_dir_files, ProjectFile};
+use oxide_bridge::{server, transpile, transpile_with_config, verifier, TranspileOptions};
+use std::fs;
+use std::path::Path;
+use std::process::Command;
+
+fn split_http(raw: &[u8]) -> (String, String) {
+    let text = String::from_utf8(raw.to_vec()).expect("UTF-8 HTTP");
+    let (h, b) = text.split_once("\r\n\r\n").expect("HTTP sep");
+    (h.to_string(), b.to_string())
+}
+
+fn http_get(path: &str) -> (String, String) {
+    let req = format!("GET {} HTTP/1.1\r\nHost: localhost\r\n\r\n", path);
+    split_http(&server::handle_request_bytes(req.as_bytes()))
+}
+
+fn http_post(path: &str, body: &str) -> (String, String) {
+    let req = format!(
+        "POST {} HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{}",
+        path,
+        body.len(),
+        body
+    );
+    split_http(&server::handle_request_bytes(req.as_bytes()))
+}
+
+#[test]
+fn test_v1_4_exceptions_to_result_e2e() {
+    let cpp = fs::read_to_string("examples/v1_4_features/01_exceptions_to_result.cpp").unwrap();
+    let res = transpile(&cpp, Language::Cpp, Language::Rust).expect("transpile failed");
+    assert!(res.code.contains("enum OxideError"), "Missing OxideError:\n{}", res.code);
+    assert!(res.code.contains("Result<i32, OxideError>"), "Missing Result return:\n{}", res.code);
+    assert!(res.code.contains("parse_port(raw)?"), "Missing ? propagation:\n{}", res.code);
+    assert!(res.code.contains("OxideError::InvalidArgument"), "Missing InvalidArgument arm:\n{}", res.code);
+
+    let rep = verifier::verify_equivalence(&cpp, Language::Cpp, &res.code, Language::Rust);
+    assert!(rep.success, "Exceptions E2E failed:\n{}\n{}", res.code, rep.error.unwrap_or_default());
+}
+
+#[test]
+fn test_v1_4_result_to_cpp_exceptions_e2e() {
+    let rs = fs::read_to_string("examples/v1_4_features/03_result_to_cpp_exceptions.rs").unwrap();
+
+    // Default mode keeps OxideResult
+    let default_cpp = transpile(&rs, Language::Rust, Language::Cpp).unwrap();
+    assert!(default_cpp.code.contains("OxideResult<"));
+
+    // Opt-in C++ exceptions mode
+    let opts = TranspileOptions {
+        cpp_exceptions: true,
+        ..Default::default()
+    };
+    let exc_cpp = transpile_with_config(&rs, Language::Rust, Language::Cpp, &opts).unwrap();
+    assert!(exc_cpp.code.contains("throw std::runtime_error"), "Missing throw:\n{}", exc_cpp.code);
+    assert!(exc_cpp.code.contains("try {"), "Missing try:\n{}", exc_cpp.code);
+    assert!(exc_cpp.code.contains("catch (const std::exception&"), "Missing catch:\n{}", exc_cpp.code);
+
+    let rep = verifier::verify_equivalence(&rs, Language::Rust, &exc_cpp.code, Language::Cpp);
+    assert!(rep.success, "Rust->C++ exceptions E2E failed:\n{}\n{}", exc_cpp.code, rep.error.unwrap_or_default());
+}
+
+#[test]
+fn test_v1_4_zero_copy_views_and_cow_e2e() {
+    let cpp = fs::read_to_string("examples/v1_4_features/02_zero_copy_views.cpp").unwrap();
+    let res = transpile(&cpp, Language::Cpp, Language::Rust).expect("transpile failed");
+    assert!(res.code.contains("&[i32]"), "Expected &[i32] slice:\n{}", res.code);
+    assert!(res.code.contains("pick_longer<'a>(a: &'a str, b: &'a str) -> &'a str"), "Expected 'a lifetime:\n{}", res.code);
+    assert!(res.code.contains("Cow<'a, str>"), "Expected Cow<'a, str>:\n{}", res.code);
+
+    let rep = verifier::verify_equivalence(&cpp, Language::Cpp, &res.code, Language::Rust);
+    assert!(rep.success, "Zero-copy E2E failed:\n{}\n{}", res.code, rep.error.unwrap_or_default());
+}
+
+#[test]
+fn test_v1_4_cmake_and_compile_commands_preproc() {
+    let proj_dir = Path::new("examples/v1_4_features/cmake_project");
+    let cmake_src = fs::read_to_string(proj_dir.join("CMakeLists.txt")).unwrap();
+    let cc_src = fs::read_to_string(proj_dir.join("compile_commands.json")).unwrap();
+
+    let cmake_ctx = parse_cmake_lists(&cmake_src, proj_dir);
+    assert_eq!(cmake_ctx.defines.get("APP_MULTIPLIER"), Some(&Some("3".to_string())));
+    assert!(!cmake_ctx.include_dirs.is_empty());
+
+    let cc_ctx = parse_compile_commands(&cc_src, proj_dir).unwrap();
+    assert_eq!(cc_ctx.defines.get("ENABLE_BANNER"), Some(&Some("1".to_string())));
+
+    let main_path = proj_dir.join("main.cpp");
+    let bctx = discover_build_context(&main_path);
+    let mut opts = TranspileOptions::default();
+    opts.preproc_defines = bctx.defines_for_file(&main_path);
+    opts.include_dirs = bctx.includes_for_file(&main_path);
+
+    let cpp_src = fs::read_to_string(&main_path).unwrap();
+    let res = transpile_with_config(&cpp_src, Language::Cpp, Language::Rust, &opts).unwrap();
+    assert!(res.code.contains("OxideCMake"), "Expected APP_TAG expansion:\n{}", res.code);
+
+    let vopts = verifier::VerifyOptions {
+        cpp_std: Some("c++20".to_string()),
+        cpp_defines: opts.preproc_defines.clone(),
+        cpp_include_dirs: opts.include_dirs.clone(),
+        ..Default::default()
+    };
+    let rep = verifier::verify_equivalence_with_options(
+        &cpp_src,
+        Language::Cpp,
+        &res.code,
+        Language::Rust,
+        &vopts,
+    );
+    assert!(rep.success, "CMake/compile_commands E2E failed: {:?}", rep.error);
+}
+
+#[test]
+fn test_v1_4_auto_heal_loop() {
+    let cpp = "#include <iostream>\nint main() { int x = 10; x += 5; std::cout << x << \"\\n\"; return 0; }";
+    // Intentionally broken Rust missing `mut`
+    let broken_rs = "fn main() {\n    let x: i32 = 10;\n    x += 5;\n    println!(\"{}\", x);\n}\n";
+    let vopts = verifier::VerifyOptions::default();
+    let heal = verify_with_auto_heal(cpp, Language::Cpp, broken_rs, Language::Rust, &vopts, 3);
+    assert!(heal.healed, "Expected auto-heal to succeed: {:?}", heal.report.error);
+    assert!(heal.report.success);
+    assert!(!heal.actions.is_empty());
+    assert_eq!(heal.actions[0].rule_id, "missing-mut");
+}
+
+#[test]
+fn test_v1_4_audit_cli_and_api() {
+    let rep = audit_path(Path::new("examples/cpp_stress_tests"), &[]).unwrap();
+    assert_eq!(rep.total_files, 5);
+    assert!(rep.avg_score < 100);
+    let table = format_audit_table(&rep);
+    assert!(table.contains("OxideBridge Migration Audit"));
+
+    let payload = JsonValue::Object(vec![
+        ("path".into(), JsonValue::Str("examples/cpp_stress_tests".into())),
+    ])
+    .to_json_string();
+    let (h, b) = http_post("/api/audit", &payload);
+    assert!(h.contains("200 OK"));
+    let parsed = parse_json(&b).unwrap();
+    assert_eq!(parsed.get_bool("ok"), Some(true));
+    assert_eq!(parsed.get("total_files"), Some(&JsonValue::Number(5.0)));
+}
+
+#[test]
+fn test_v1_4_hybrid_project_generation() {
+    let dir = Path::new("examples/v1_4_features/hybrid_calc");
+    let mut files: Vec<ProjectFile> = Vec::new();
+    collect_project_dir_files(dir, dir, &mut files);
+    let res = generate_hybrid_project(
+        "hybrid_calc",
+        &files,
+        &["math_core".to_string()],
+        &TranspileOptions::default(),
+    )
+    .expect("hybrid generation failed");
+
+    assert!(res.converted_modules.contains(&"math_core".to_string()));
+    assert!(res.kept_cpp_files.iter().any(|p| p.ends_with("main.cpp")));
+    assert!(res.exported_symbols.contains(&"add_scaled".to_string()));
+    assert!(res.files.iter().any(|f| f.path == "rust_bridge/Cargo.toml"));
+    assert!(res.files.iter().any(|f| f.path == "include/oxide_hybrid_bridge.h"));
+    assert!(res.files.iter().any(|f| f.path == "CMakeLists.txt"));
+    let bridge_h = res
+        .files
+        .iter()
+        .find(|f| f.path == "include/oxide_hybrid_bridge.h")
+        .unwrap();
+    assert!(bridge_h.content.contains("int32_t add_scaled("));
+}
+
+#[test]
+fn test_v1_4_git_diff_incremental_and_error() {
+    // 1. Non-git directory returns graceful error
+    let non_git = std::env::temp_dir().join(format!("oxide_nongit_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&non_git);
+    fs::create_dir_all(&non_git).unwrap();
+    let err = select_git_diff_files(&non_git, None).unwrap_err();
+    assert!(err.contains("Not a git repository") || err.contains("git"));
+    let _ = fs::remove_dir_all(&non_git);
+
+    // 2. Temp git repo with header dependency propagation
+    let repo = std::env::temp_dir().join(format!("oxide_gitdiff_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&repo);
+    fs::create_dir_all(&repo).unwrap();
+
+    assert!(Command::new("git").arg("-C").arg(&repo).arg("init").output().unwrap().status.success());
+    let _ = Command::new("git").arg("-C").arg(&repo).args(["config", "user.email", "ci@oxide.dev"]).output();
+    let _ = Command::new("git").arg("-C").arg(&repo).args(["config", "user.name", "Oxide CI"]).output();
+
+    fs::write(repo.join("common.h"), "#pragma once\nint val() { return 1; }\n").unwrap();
+    fs::write(repo.join("a.cpp"), "#include \"common.h\"\nint fa() { return val(); }\n").unwrap();
+    fs::write(repo.join("b.cpp"), "int fb() { return 2; }\n").unwrap();
+
+    assert!(Command::new("git").arg("-C").arg(&repo).args(["add", "."]).output().unwrap().status.success());
+    assert!(Command::new("git").arg("-C").arg(&repo).args(["commit", "-m", "init"]).output().unwrap().status.success());
+
+    // Modify common.h only -> a.cpp should be selected as dependent, b.cpp should NOT
+    fs::write(repo.join("common.h"), "#pragma once\nint val() { return 42; }\n").unwrap();
+    let sel = select_git_diff_files(&repo, None).unwrap();
+    let names: Vec<String> = sel
+        .all_selected
+        .iter()
+        .filter_map(|p| p.file_name().and_then(|s| s.to_str()).map(str::to_string))
+        .collect();
+    assert!(names.contains(&"common.h".to_string()));
+    assert!(names.contains(&"a.cpp".to_string()));
+    assert!(!names.contains(&"b.cpp".to_string()));
+
+    let _ = fs::remove_dir_all(&repo);
+}
+
+#[test]
+fn test_v1_4_explain_and_benchmark_http_api() {
+    let cpp = fs::read_to_string("examples/v1_4_features/02_zero_copy_views.cpp").unwrap();
+    let tr_payload = JsonValue::Object(vec![
+        ("code".into(), JsonValue::Str(cpp)),
+        ("from".into(), JsonValue::Str("cpp".into())),
+        ("to".into(), JsonValue::Str("rust".into())),
+    ])
+    .to_json_string();
+    let (h, b) = http_post("/api/transpile", &tr_payload);
+    assert!(h.contains("200 OK"));
+    let tr = parse_json(&b).unwrap();
+    let exps = tr.get_array("explanations").expect("explanations array");
+    assert!(!exps.is_empty());
+    assert!(exps.iter().any(|e| e.get_str("category") == Some("zero_copy")));
+    assert!(exps[0].get_str("reason_tr").is_some());
+    assert!(exps[0].get_str("reason_en").is_some());
+
+    let (h, b) = http_get("/api/examples");
+    assert!(h.contains("200 OK"));
+    let ex_list = parse_json(&b).unwrap();
+    let cats = ex_list.get_array("categories").expect("categories array");
+    assert!(cats.iter().any(|c| c.get_str("id") == Some("v1_4")));
+
+    let bench_payload = JsonValue::Object(vec![
+        ("path".into(), JsonValue::Str("examples/v1_4_features/01_exceptions_to_result.cpp".into())),
+        ("kind".into(), JsonValue::Str("single".into())),
+        ("cpp_std".into(), JsonValue::Str("c++20".into())),
+    ])
+    .to_json_string();
+    let (h, b) = http_post("/api/benchmark", &bench_payload);
+    assert!(h.contains("200 OK"));
+    let bench = parse_json(&b).unwrap();
+    assert_eq!(bench.get_bool("ok"), Some(true));
+    assert_eq!(bench.get_bool("verified"), Some(true));
+    assert!(bench.get_number("cpp_bin_kb").unwrap_or(0.0) > 0.0);
+    assert!(bench.get_number("rust_bin_kb").unwrap_or(0.0) > 0.0);
+}

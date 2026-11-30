@@ -36,6 +36,12 @@
         <button class="nav-tab" data-view="diff" role="tab" aria-selected="false" data-i18n="nav_diff">
           Diff
         </button>
+        <button class="nav-tab" data-view="audit" role="tab" aria-selected="false" data-i18n="nav_audit">
+          Audit
+        </button>
+        <button class="nav-tab" data-view="benchmark" role="tab" aria-selected="false" data-i18n="nav_benchmark">
+          Benchmark
+        </button>
         <button class="nav-tab" data-view="batch" role="tab" aria-selected="false" data-i18n="nav_batch">
           Batch
         </button>
@@ -103,9 +109,13 @@
           <input type="checkbox" id="setting-preserve-comments" checked />
           <span data-i18n="setting_preserve_comments">Emit generated file header comment</span>
         </label>
+        <label class="setting-check">
+          <input type="checkbox" id="setting-cpp-exceptions" />
+          <span data-i18n="setting_cpp_exceptions">Rust Result → C++ try/catch exceptions</span>
+        </label>
         <div class="settings-divider"></div>
         <div class="update-row">
-          <span class="meta-chip" id="app-version-chip">v1.3.4</span>
+          <span class="meta-chip" id="app-version-chip">v1.4.0</span>
           <button class="btn btn-secondary btn-sm" id="check-update-btn" data-i18n="btn_check_update">Check for Updates</button>
         </div>
         <div class="update-status hidden" id="update-status"></div>
@@ -240,6 +250,11 @@
                 <span id="dst-pane-label">Transpiled Code (Rust)</span>
               </div>
               <div class="pane-actions">
+                <label class="toggle-pill toggle-pill-sm" title="Highlight &amp; explain why constructs were translated this way" data-i18n-title="explain_title">
+                  <input type="checkbox" id="explain-mode-toggle" />
+                  <span class="toggle-track"><span class="toggle-thumb"></span></span>
+                  <span class="toggle-label" data-i18n="explain_label">Explain</span>
+                </label>
                 <span class="meta-chip" id="dst-meta">0 lines</span>
                 <button class="btn-mini" id="format-btn" data-i18n="btn_format">Format</button>
                 <button class="btn-mini" id="copy-btn" data-i18n="btn_copy">Copy</button>
@@ -252,6 +267,7 @@
               <div class="gutter" id="dst-gutter" aria-hidden="true">1</div>
               <div class="code-stack readonly">
                 <pre class="code-highlight" id="dst-highlight"><code id="dst-highlight-code"></code></pre>
+                <div class="explain-popover hidden" id="explain-popover" role="tooltip"></div>
               </div>
             </div>
           </div>
@@ -266,6 +282,10 @@
               <span class="verify-times" id="verify-times"></span>
             </div>
             <div class="verify-options-group">
+              <label class="verify-opt-check" title="Automatically repair common compiler errors (up to 3 attempts)" data-i18n-title="verify_auto_heal_title">
+                <input type="checkbox" id="verify-auto-heal" />
+                <span data-i18n="verify_auto_heal">Auto-Heal</span>
+              </label>
               <label class="verify-opt-check" title="Test boundary values (0, -1, 1, INT_MAX, INT_MIN, empty)" data-i18n-title="verify_fuzz_title">
                 <input type="checkbox" id="verify-fuzz-bounds" />
                 <span data-i18n="verify_fuzz_bounds">Fuzz Bounds</span>
@@ -279,6 +299,7 @@
             </div>
           </div>
           <div class="verify-body" id="verify-body">
+            <div class="verify-extra-box heal-box hidden" id="verify-heal-box"></div>
             <div class="benchmark-grid hidden" id="benchmark-grid"></div>
             <div class="verify-extra-box hidden" id="verify-sanitizer-box"></div>
             <div class="verify-extra-box hidden" id="verify-cases-box"></div>
@@ -413,6 +434,102 @@
         </div>
       </section>
 
+      <!-- VIEW 2d: Migration Readiness & Risk Audit -->
+      <section class="view" id="view-audit">
+        <div class="toolbar">
+          <div class="toolbar-left">
+            <h2 class="view-title" data-i18n="audit_title">Migration Readiness &amp; Risk Audit</h2>
+          </div>
+          <div class="toolbar-right">
+            <button class="btn btn-secondary" id="audit-editor-btn" data-i18n="audit_btn_editor">Audit Current Editor</button>
+            <button class="btn btn-primary" id="audit-run-btn" data-i18n="audit_btn_run">Audit Folder</button>
+          </div>
+        </div>
+        <div class="batch-controls">
+          <div class="batch-presets">
+            <span class="preset-label" data-i18n="batch_presets">Quick Presets:</span>
+            <button class="btn btn-ghost preset-btn audit-preset-btn" data-path="examples/cpp_to_rust">examples/cpp_to_rust</button>
+            <button class="btn btn-ghost preset-btn audit-preset-btn" data-path="examples/cpp_stress_tests">examples/cpp_stress_tests</button>
+            <button class="btn btn-ghost preset-btn audit-preset-btn" data-path="examples/cpp_multifile_project">examples/cpp_multifile_project</button>
+            <button class="btn btn-ghost preset-btn audit-preset-btn" data-path="examples/rust_stress_tests">examples/rust_stress_tests</button>
+          </div>
+          <div class="batch-form">
+            <label class="field">
+              <span data-i18n="audit_dir_label">Target Path (Folder or File)</span>
+              <div class="path-picker-wrap">
+                <input type="text" id="audit-path-input" class="path-picker-input" value="examples/cpp_stress_tests" />
+                <span class="path-picker-icon" id="audit-pick-btn" title="Choose folder" aria-hidden="true">📂</span>
+              </div>
+            </label>
+          </div>
+        </div>
+        <div class="kpi-row hidden" id="audit-kpis">
+          <div class="kpi-card"><span data-i18n="audit_kpi_files">Files Scanned</span><strong id="audit-kpi-files">0</strong></div>
+          <div class="kpi-card success"><span data-i18n="audit_kpi_score">Avg. Compatibility</span><strong id="audit-kpi-score">—</strong></div>
+          <div class="kpi-card"><span data-i18n="audit_kpi_diff">Overall Difficulty</span><strong id="audit-kpi-diff">—</strong></div>
+          <div class="kpi-card"><span data-i18n="audit_kpi_risk">High-Risk Files</span><strong id="audit-kpi-risk">0</strong></div>
+        </div>
+        <div class="batch-table-wrap">
+          <table class="batch-table">
+            <thead>
+              <tr>
+                <th data-i18n="audit_th_file">File</th>
+                <th data-i18n="audit_th_lang">Language</th>
+                <th data-i18n="audit_th_score">Score (0–100)</th>
+                <th data-i18n="audit_th_diff">Difficulty</th>
+                <th data-i18n="audit_th_issues">Detected Risks</th>
+              </tr>
+            </thead>
+            <tbody id="audit-tbody">
+              <tr><td colspan="5" class="empty-row" data-i18n="audit_empty">Select a folder or click Audit Current Editor to scan migration readiness.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- VIEW 2e: Example & Benchmark Explorer -->
+      <section class="view" id="view-benchmark">
+        <div class="toolbar">
+          <div class="toolbar-left">
+            <h2 class="view-title" data-i18n="bench_explorer_title">Example &amp; Benchmark Explorer</h2>
+            <span class="status-pill hidden" id="bench-status-pill">—</span>
+          </div>
+          <div class="toolbar-right">
+            <button class="btn btn-primary" id="bench-current-btn" data-i18n="bench_current_btn">Benchmark Current Code</button>
+          </div>
+        </div>
+        <div class="bench-explorer-grid">
+          <aside class="bench-sidebar">
+            <input type="text" id="bench-search-input" class="bench-search" placeholder="Filter examples..." data-i18n-placeholder="bench_search_placeholder" />
+            <div class="bench-cat-pills" id="bench-cat-pills"></div>
+            <div class="bench-example-list" id="bench-example-list"></div>
+          </aside>
+          <div class="bench-main">
+            <div class="bench-empty-card" id="bench-empty-card">
+              <p data-i18n="bench_empty_hint">Select an example from the left or click "Benchmark Current Code" to compare C++ vs Rust compile time, execution speed, and binary size.</p>
+            </div>
+            <div class="bench-charts-wrap hidden" id="bench-charts-wrap">
+              <div class="bench-summary-bar" id="bench-summary-bar"></div>
+              <div class="bench-svg-grid" id="bench-svg-grid"></div>
+              <pre class="error-box hidden" id="bench-error-box"></pre>
+            </div>
+            <div class="batch-table-wrap hidden" id="bench-history-wrap">
+              <table class="batch-table">
+                <thead>
+                  <tr>
+                    <th data-i18n="th_file">Example</th>
+                    <th>C++ (ms / µs / KB)</th>
+                    <th>Rust (ms / µs / KB)</th>
+                    <th data-i18n="th_status">Status</th>
+                  </tr>
+                </thead>
+                <tbody id="bench-history-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
       <!-- VIEW 3: Batch Transpile -->
       <section class="view" id="view-batch">
         <div class="batch-controls">
@@ -502,7 +619,7 @@
           <div>
             <h2 id="update-modal-title" data-i18n="update_modal_title">Update Available</h2>
             <div class="update-version-row">
-              <span class="meta-chip" id="update-ver-current">v1.3.4</span>
+              <span class="meta-chip" id="update-ver-current">v1.4.0</span>
               <span class="update-ver-arrow">→</span>
               <span class="update-ver-pill" id="update-ver-latest">v1.3.0</span>
               <span class="meta-chip" id="update-meta-chip"></span>

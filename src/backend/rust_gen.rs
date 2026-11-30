@@ -11,6 +11,8 @@ struct RustUseNeeds {
     btree_set: bool,
     hash_set: bool,
     fmt_write: bool,
+    cow: bool,
+    oxide_error: bool,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -128,8 +130,15 @@ fn generate_rust_with_options(
     if needs.fmt_write {
         let _ = writeln!(out, "use std::fmt::Write as _;");
     }
-    if needs.hash_map || needs.btree_map || needs.btree_set || needs.hash_set || needs.fmt_write {
+    if needs.cow {
+        let _ = writeln!(out, "use std::borrow::Cow;");
+    }
+    if needs.hash_map || needs.btree_map || needs.btree_set || needs.hash_set || needs.fmt_write || needs.cow {
         out.push('\n');
+    }
+
+    if needs.oxide_error {
+        emit_oxide_error_enum(&mut out, pub_kw);
     }
 
     if has_static_lifecycle {
@@ -553,6 +562,36 @@ fn generate_rust_with_options(
     out
 }
 
+fn emit_oxide_error_enum(out: &mut String, pub_kw: &str) {
+    let _ = writeln!(out, "#[derive(Debug, Clone, PartialEq)]");
+    let _ = writeln!(out, "{}enum OxideError {{", pub_kw);
+    let _ = writeln!(out, "    RuntimeError(String),");
+    let _ = writeln!(out, "    InvalidArgument(String),");
+    let _ = writeln!(out, "    OutOfRange(String),");
+    let _ = writeln!(out, "    LogicError(String),");
+    let _ = writeln!(out, "    Custom(String),");
+    let _ = writeln!(out, "    Other(String),");
+    let _ = writeln!(out, "}}");
+    let _ = writeln!(out, "impl OxideError {{");
+    let _ = writeln!(out, "    #[allow(dead_code)]");
+    let _ = writeln!(out, "    pub fn what(&self) -> &str {{");
+    let _ = writeln!(out, "        match self {{");
+    let _ = writeln!(
+        out,
+        "            OxideError::RuntimeError(s) | OxideError::InvalidArgument(s) | OxideError::OutOfRange(s) | OxideError::LogicError(s) | OxideError::Custom(s) | OxideError::Other(s) => s.as_str(),"
+    );
+    let _ = writeln!(out, "        }}");
+    let _ = writeln!(out, "    }}");
+    let _ = writeln!(out, "}}");
+    let _ = writeln!(out, "impl std::fmt::Display for OxideError {{");
+    let _ = writeln!(
+        out,
+        "    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {{\n        f.write_str(self.what())\n    }}"
+    );
+    let _ = writeln!(out, "}}");
+    let _ = writeln!(out, "impl std::error::Error for OxideError {{}}\n");
+}
+
 fn has_non_prim_static_local(stmts: &[Stmt]) -> bool {
     for s in stmts {
         match s {
@@ -771,15 +810,16 @@ fn emit_function_with_opts(
     if in_module_mode && self_type.is_none() && f.name != "main" {
         let _ = writeln!(out, "{}#[allow(dead_code)]", pad);
     }
-    let tp_decl = if f.template_params.is_empty() {
-        String::new()
-    } else {
-        let bounds: Vec<String> = f
-            .template_params
-            .iter()
-            .map(|t| format!("{}: PartialOrd + Copy", t))
-            .collect();
-        format!("<{}>", bounds.join(", "))
+    let tp_decl = {
+        let mut gp: Vec<String> = f.lifetime_params.clone();
+        for t in &f.template_params {
+            gp.push(format!("{}: PartialOrd + Copy", t));
+        }
+        if gp.is_empty() {
+            String::new()
+        } else {
+            format!("<{}>", gp.join(", "))
+        }
     };
     let _ = writeln!(
         out,
@@ -1201,9 +1241,12 @@ impl<'a> RustGen<'a> {
                 right,
             } => self.is_string_like_expr(left) || self.is_string_like_expr(right),
             _ => match self.infer_expr_type(expr) {
-                Some(Type::String | Type::StaticStr) => true,
+                Some(Type::String | Type::StaticStr | Type::StrSlice { .. } | Type::Cow { .. }) => true,
                 Some(Type::Ref { inner, .. }) => {
-                    matches!(inner.as_ref(), Type::String | Type::StaticStr)
+                    matches!(
+                        inner.as_ref(),
+                        Type::String | Type::StaticStr | Type::StrSlice { .. }
+                    )
                 }
                 _ => false,
             },
@@ -2129,6 +2172,7 @@ impl<'a> RustGen<'a> {
                 try_body,
                 catch_var,
                 catch_body,
+                ..
             } => {
                 let _ = writeln!(out, "{}let __prev_hook = std::panic::take_hook();", pad);
                 let _ = writeln!(out, "{}std::panic::set_hook(Box::new(|_| {{}}));", pad);
@@ -2155,6 +2199,13 @@ impl<'a> RustGen<'a> {
                     self.emit_stmt(out, s, indent + 1);
                 }
                 let _ = writeln!(out, "{}}}", pad);
+            }
+            Stmt::TryResultMatch {
+                try_body,
+                early_ret_ty,
+                catches,
+            } => {
+                self.emit_try_result_match(out, try_body, early_ret_ty.as_ref(), catches, indent);
             }
             Stmt::IfLetDowncast {
                 var,
@@ -2575,6 +2626,123 @@ impl<'a> RustGen<'a> {
         self.functor_vars.insert(var_name.to_string());
     }
 
+    fn emit_try_result_match(
+        &mut self,
+        out: &mut String,
+        try_body: &[Stmt],
+        early_ret_ty: Option<&Type>,
+        catches: &[CatchClause],
+        indent: usize,
+    ) {
+        let pad = "    ".repeat(indent);
+        let closure_ok_ty = match early_ret_ty {
+            Some(rt) => format!("Option<{}>", rust_type_with_poly(rt, self.poly_roots)),
+            None => "()".to_string(),
+        };
+        let _ = writeln!(
+            out,
+            "{}match (|| -> Result<{}, OxideError> {{",
+            pad, closure_ok_ty
+        );
+        for s in try_body {
+            self.emit_stmt(out, s, indent + 1);
+        }
+        if early_ret_ty.is_some() {
+            let _ = writeln!(out, "{}    Ok(None)", pad);
+        } else {
+            let _ = writeln!(out, "{}    Ok(())", pad);
+        }
+        let _ = writeln!(out, "{}}})() {{", pad);
+        if early_ret_ty.is_some() {
+            let _ = writeln!(out, "{}    Ok(Some(__ret)) => return __ret,", pad);
+            let _ = writeln!(out, "{}    Ok(None) => {{}}", pad);
+        } else {
+            let _ = writeln!(out, "{}    Ok(()) => {{}}", pad);
+        }
+
+        let mut has_catch_all = false;
+        for cc in catches {
+            let ty_key = cc.ty.as_deref().unwrap_or("");
+            let is_catch_all = cc.ty.is_none() || ty_key == "exception";
+            if is_catch_all {
+                has_catch_all = true;
+            }
+            let (arm_pat, bind_stmt) = match ty_key {
+                "runtime_error" => (
+                    "Err(OxideError::RuntimeError(ref __msg))",
+                    cc.var.as_deref().map(|v| {
+                        format!(
+                            "let {} = OxideError::RuntimeError(__msg.clone());",
+                            sanitize_rust_ident(v)
+                        )
+                    }),
+                ),
+                "invalid_argument" => (
+                    "Err(OxideError::InvalidArgument(ref __msg))",
+                    cc.var.as_deref().map(|v| {
+                        format!(
+                            "let {} = OxideError::InvalidArgument(__msg.clone());",
+                            sanitize_rust_ident(v)
+                        )
+                    }),
+                ),
+                "out_of_range" => (
+                    "Err(OxideError::OutOfRange(ref __msg))",
+                    cc.var.as_deref().map(|v| {
+                        format!(
+                            "let {} = OxideError::OutOfRange(__msg.clone());",
+                            sanitize_rust_ident(v)
+                        )
+                    }),
+                ),
+                "logic_error" => (
+                    "Err(OxideError::LogicError(ref __msg))",
+                    cc.var.as_deref().map(|v| {
+                        format!(
+                            "let {} = OxideError::LogicError(__msg.clone());",
+                            sanitize_rust_ident(v)
+                        )
+                    }),
+                ),
+                "" | "exception" => (
+                    "Err(ref __err)",
+                    cc.var.as_deref().map(|v| {
+                        format!(
+                            "let {} = __err.clone();",
+                            sanitize_rust_ident(v)
+                        )
+                    }),
+                ),
+                _ => (
+                    "Err(OxideError::Custom(ref __msg))",
+                    cc.var.as_deref().map(|v| {
+                        format!(
+                            "let {} = OxideError::Custom(__msg.clone());",
+                            sanitize_rust_ident(v)
+                        )
+                    }),
+                ),
+            };
+            let _ = writeln!(out, "{}    {} => {{", pad, arm_pat);
+            if let Some(bs) = bind_stmt {
+                let _ = writeln!(out, "{}        {}", pad, bs);
+            }
+            for s in &cc.body {
+                self.emit_stmt(out, s, indent + 2);
+            }
+            let _ = writeln!(out, "{}    }}", pad);
+        }
+
+        if !has_catch_all {
+            if matches!(self.current_return_type, Type::Result(_, _)) {
+                let _ = writeln!(out, "{}    Err(__other) => return Err(__other),", pad);
+            } else {
+                let _ = writeln!(out, "{}    Err(_) => {{}}", pad);
+            }
+        }
+        let _ = writeln!(out, "{}}}", pad);
+    }
+
     fn expr_is_usize(&self, expr: &Expr) -> bool {
         match expr {
             Expr::MethodCall { method, .. } => method == "len" || method == "size",
@@ -2699,6 +2867,56 @@ impl<'a> RustGen<'a> {
 
         // Reference / value / raw pointer coercions driven by expected type
         match expected {
+            Type::StrSlice { .. } => {
+                if let Expr::StringLit(s) = expr {
+                    return format!("\"{}\"", escape_string_literal(s));
+                }
+                match self.infer_expr_type(expr) {
+                    Some(Type::String) | Some(Type::Cow { .. }) => {
+                        return format!("&{}", self.emit_expr(expr));
+                    }
+                    Some(Type::StrSlice { .. }) | Some(Type::StaticStr) => {
+                        return self.emit_expr(expr);
+                    }
+                    _ => {}
+                }
+            }
+            Type::Slice { mutable, .. } => {
+                if matches!(expr, Expr::VecLit { .. }) {
+                    return format!(
+                        "&{}{}",
+                        if *mutable { "mut " } else { "" },
+                        self.emit_expr(expr)
+                    );
+                }
+                match self.infer_expr_type(expr) {
+                    Some(Type::Vec(_)) | Some(Type::Array(_, _)) => {
+                        return format!(
+                            "&{}{}",
+                            if *mutable { "mut " } else { "" },
+                            self.emit_expr(expr)
+                        );
+                    }
+                    Some(Type::Slice { .. }) => {
+                        return self.emit_expr(expr);
+                    }
+                    _ => {}
+                }
+            }
+            Type::String => {
+                match self.infer_expr_type(expr) {
+                    Some(Type::StrSlice { .. }) => {
+                        return format!("{}.to_string()", self.emit_expr(expr));
+                    }
+                    Some(Type::Cow { .. }) => {
+                        return format!("{}.into_owned()", self.emit_expr(expr));
+                    }
+                    Some(Type::Ref { inner, .. }) if *inner == Type::String => {
+                        return format!("{}.clone()", self.emit_expr(expr));
+                    }
+                    _ => {}
+                }
+            }
             Type::Ref { inner, mutable } => {
                 if let Expr::StringLit(s) = expr {
                     if **inner == Type::String {
@@ -3284,7 +3502,7 @@ impl<'a> RustGen<'a> {
                 if !self.syms.structs.contains_key(ty)
                     && !self.syms.enums.contains_key(ty)
                     && ty != "Self"
-                    && !matches!(ty.as_str(), "String" | "Vec" | "Box" | "Arc")
+                    && !matches!(ty.as_str(), "String" | "Vec" | "Box" | "Arc" | "Cow")
                     && self.syms.functions.contains_key(method)
                 {
                     let param_tys = self
@@ -3428,7 +3646,9 @@ impl<'a> RustGen<'a> {
                 format!("({})", strs.join(", "))
             }
             Expr::EnumVariant {
-                enum_name, variant, ..
+                enum_name,
+                variant,
+                args,
             } => {
                 if self
                     .syms
@@ -3440,11 +3660,20 @@ impl<'a> RustGen<'a> {
                         "{}.load(std::sync::atomic::Ordering::SeqCst)",
                         static_field_ident(enum_name, variant)
                     )
-                } else {
+                } else if args.is_empty() {
                     format!(
                         "{}::{}",
                         sanitize_rust_ident(enum_name),
                         sanitize_rust_ident(variant)
+                    )
+                } else {
+                    let arg_strs: Vec<String> =
+                        args.iter().map(|a| self.emit_expr(a)).collect();
+                    format!(
+                        "{}::{}({})",
+                        sanitize_rust_ident(enum_name),
+                        sanitize_rust_ident(variant),
+                        arg_strs.join(", ")
                     )
                 }
             }
@@ -3786,7 +4015,7 @@ impl<'a> RustGen<'a> {
         if matches!(recv_ty, Some(Type::StringStream)) && method == "str" && a_strs.is_empty() {
             return format!("{}.clone()", recv);
         }
-        if matches!(recv_ty, Some(Type::String)) {
+        if matches!(recv_ty, Some(Type::String | Type::StrSlice { .. })) {
             match method {
                 "substr" if a_strs.len() == 2 => {
                     return format!(
@@ -3889,6 +4118,36 @@ pub fn rust_type_with_poly(ty: &Type, poly_roots: &HashSet<String>) -> String {
         Type::F64 => "f64".to_string(),
         Type::String => "String".to_string(),
         Type::StaticStr => "&'static str".to_string(),
+        Type::StrSlice { lifetime } => match lifetime {
+            Some(lt) => format!("&{} str", lt),
+            None => "&str".to_string(),
+        },
+        Type::Slice {
+            inner,
+            mutable,
+            lifetime,
+        } => {
+            let lt = lifetime
+                .as_deref()
+                .map(|l| format!("{} ", l))
+                .unwrap_or_default();
+            if *mutable {
+                format!("&{}mut [{}]", lt, rust_type_with_poly(inner, poly_roots))
+            } else {
+                format!("&{}[{}]", lt, rust_type_with_poly(inner, poly_roots))
+            }
+        }
+        Type::Cow { inner, lifetime } => {
+            let lt = lifetime.as_deref().unwrap_or("'a");
+            let inner_s = match inner.as_ref() {
+                Type::StrSlice { .. } | Type::String => "str".to_string(),
+                Type::Slice { inner: el, .. } => {
+                    format!("[{}]", rust_type_with_poly(el, poly_roots))
+                }
+                other => rust_type_with_poly(other, poly_roots),
+            };
+            format!("Cow<{}, {}>", lt, inner_s)
+        }
         Type::StringStream => "String".to_string(),
         Type::Vec(inner) | Type::Stack(inner) => {
             format!("Vec<{}>", rust_type_with_poly(inner, poly_roots))
@@ -4113,6 +4372,20 @@ fn scan_type_uses(ty: &Type, needs: &mut RustUseNeeds) {
                 scan_type_uses(t, needs);
             }
         }
+        Type::Named(n) => {
+            if n == "OxideError" {
+                needs.oxide_error = true;
+            }
+        }
+        Type::Cow { inner, .. } => {
+            needs.cow = true;
+            scan_type_uses(inner, needs);
+        }
+        Type::Slice { inner, .. } => scan_type_uses(inner, needs),
+        Type::Result(ok, err) => {
+            scan_type_uses(ok, needs);
+            scan_type_uses(err, needs);
+        }
         _ => {}
     }
 }
@@ -4139,10 +4412,28 @@ fn scan_stmts_uses(stmts: &[Stmt], needs: &mut RustUseNeeds) {
             Stmt::TryCatch {
                 try_body,
                 catch_body,
+                extra_catches,
                 ..
             } => {
                 scan_stmts_uses(try_body, needs);
                 scan_stmts_uses(catch_body, needs);
+                for cc in extra_catches {
+                    scan_stmts_uses(&cc.body, needs);
+                }
+            }
+            Stmt::TryResultMatch {
+                try_body,
+                early_ret_ty,
+                catches,
+            } => {
+                needs.oxide_error = true;
+                if let Some(rt) = early_ret_ty {
+                    scan_type_uses(rt, needs);
+                }
+                scan_stmts_uses(try_body, needs);
+                for cc in catches {
+                    scan_stmts_uses(&cc.body, needs);
+                }
             }
             Stmt::IfLetDowncast { body, .. }
             | Stmt::Block(body)

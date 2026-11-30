@@ -206,6 +206,7 @@ impl Parser {
                                         is_override: false,
                                         template_params: Vec::new(),
                                         is_variadic: false,
+                                        lifetime_params: Vec::new(),
                                         is_c_variadic: false,
                                         is_coroutine: false,
                                         operator_op: None,
@@ -656,7 +657,10 @@ impl Parser {
                         break;
                     }
                 }
-                let bname = self.expect_ident("Expected base class name")?;
+                let mut bname = self.expect_ident("Expected base class name")?;
+                while self.eat(&TokenKind::ColonColon) {
+                    bname = self.expect_ident("Expected qualified base class name")?;
+                }
                 let mut targs = Vec::new();
                 if self.eat(&TokenKind::Lt) {
                     loop {
@@ -782,6 +786,7 @@ impl Parser {
                     is_override: false,
                     template_params: Vec::new(),
                     is_variadic: false,
+                    lifetime_params: Vec::new(),
                     is_c_variadic: false,
                     is_coroutine: false,
                     operator_op: None,
@@ -867,6 +872,7 @@ impl Parser {
                             is_override,
                             template_params: Vec::new(),
                             is_variadic: false,
+                            lifetime_params: Vec::new(),
                             is_c_variadic: is_c_var,
                             is_coroutine: false,
                             operator_op,
@@ -902,6 +908,7 @@ impl Parser {
                     is_override,
                     template_params: Vec::new(),
                     is_variadic: false,
+                    lifetime_params: Vec::new(),
                     is_c_variadic: is_c_var,
                     is_coroutine: false,
                     operator_op,
@@ -1010,6 +1017,7 @@ impl Parser {
                     is_override: false,
                     template_params: Vec::new(),
                     is_variadic: false,
+                    lifetime_params: Vec::new(),
                     is_c_variadic: false,
                     is_coroutine: false,
                     operator_op: None,
@@ -1032,9 +1040,17 @@ impl Parser {
 
         if self.eat(&TokenKind::Colon) {
             loop {
-                let target = self.expect_ident("Expected member initializer name")?;
+                let mut target = self.expect_ident("Expected member initializer name")?;
+                while self.eat(&TokenKind::ColonColon) {
+                    target = self.expect_ident("Expected qualified initializer name")?;
+                }
                 let args = self.parse_paren_args()?;
-                if base_names.contains(target.as_str()) || self.known_types.contains(&target) {
+                if matches!(
+                    target.as_str(),
+                    "runtime_error" | "logic_error" | "invalid_argument" | "out_of_range" | "exception"
+                ) {
+                    // std::exception base initializer: no Rust struct field needed
+                } else if base_names.contains(target.as_str()) || self.known_types.contains(&target) {
                     base_inits.push((target, args));
                 } else if let Some(val) = args.into_iter().next() {
                     init_fields.push((target, val));
@@ -1104,6 +1120,7 @@ impl Parser {
             is_override: false,
             template_params: Vec::new(),
             is_variadic: false,
+            lifetime_params: Vec::new(),
             is_c_variadic: false,
             is_coroutine: false,
             operator_op: None,
@@ -1217,6 +1234,7 @@ impl Parser {
                     is_override: false,
                     template_params: Vec::new(),
                     is_variadic: false,
+                    lifetime_params: Vec::new(),
                     is_c_variadic: false,
                     is_coroutine: false,
                     operator_op: None,
@@ -1283,6 +1301,7 @@ impl Parser {
                     is_virtual: false,
                     is_override: false,
                     template_params,
+                    lifetime_params: Vec::new(),
                     is_variadic,
                     is_c_variadic,
                     is_coroutine: false,
@@ -1330,6 +1349,7 @@ impl Parser {
             is_virtual: false,
             is_override: false,
             template_params,
+            lifetime_params: Vec::new(),
             is_variadic,
             is_c_variadic,
             is_coroutine,
@@ -1665,6 +1685,7 @@ impl Parser {
                     return Ok(Type::Array(Box::new(elem), len));
                 }
                 if self.eat(&TokenKind::Lt) {
+                    let first_is_const = self.check(&TokenKind::KwConst);
                     let mut args = vec![self.parse_type()?];
                     while self.eat(&TokenKind::Comma) {
                         args.push(self.parse_type()?);
@@ -1676,6 +1697,11 @@ impl Parser {
                     }
                     match name.as_str() {
                         "vector" if args.len() == 1 => Type::Vec(Box::new(args.remove(0))),
+                        "span" if args.len() == 1 => Type::Slice {
+                            inner: Box::new(args.remove(0)),
+                            mutable: !first_is_const,
+                            lifetime: None,
+                        },
                         "queue" if args.len() == 1 => Type::Queue(Box::new(args.remove(0))),
                         "deque" if args.len() == 1 => Type::Deque(Box::new(args.remove(0))),
                         "stack" if args.len() == 1 => Type::Stack(Box::new(args.remove(0))),
@@ -1708,6 +1734,7 @@ impl Parser {
                 } else {
                     match name.as_str() {
                         "string" => Type::String,
+                        "string_view" => Type::StrSlice { lifetime: None },
                         "stringstream" | "ostringstream" => Type::StringStream,
                         "mutex" => Type::Mutex,
                         "condition_variable" => Type::CondVar,
@@ -1865,28 +1892,45 @@ impl Parser {
         self.expect(&TokenKind::KwTry, "Expected 'try'")?;
         let try_body = self.parse_block()?;
         self.expect(&TokenKind::KwCatch, "Expected 'catch' after try block")?;
-        self.expect(&TokenKind::LParen, "Expected '(' after catch")?;
-        let catch_var = if self.eat(&TokenKind::Ellipsis) {
-            None
-        } else {
-            let _ty = self.parse_type()?;
-            if matches!(self.peek_kind(), TokenKind::Ident(_)) {
-                Some(self.expect_ident("Expected catch variable")?)
-            } else {
-                None
-            }
-        };
-        self.expect(&TokenKind::RParen, "Expected ')' after catch parameter")?;
+        let (catch_type, catch_var) = self.parse_catch_param()?;
         let catch_body = self.parse_block()?;
+        let mut extra_catches = Vec::new();
         while self.eat(&TokenKind::KwCatch) {
-            let _ = self.parse_paren_args()?;
-            let _ = self.parse_block()?;
+            let (ty, var) = self.parse_catch_param()?;
+            let body = self.parse_block()?;
+            extra_catches.push(CatchClause { ty, var, body });
         }
         Ok(Stmt::TryCatch {
             try_body,
+            catch_type,
             catch_var,
             catch_body,
+            extra_catches,
         })
+    }
+
+    fn parse_catch_param(&mut self) -> Result<(Option<String>, Option<String>), TranspileError> {
+        self.expect(&TokenKind::LParen, "Expected '(' after catch")?;
+        if self.eat(&TokenKind::Ellipsis) {
+            self.expect(&TokenKind::RParen, "Expected ')' after catch parameter")?;
+            return Ok((None, None));
+        }
+        let ty = self.parse_type()?;
+        let ty_name = match &ty {
+            Type::Ref { inner, .. } | Type::RawPtr { inner, .. } => match inner.as_ref() {
+                Type::Named(n) => Some(n.clone()),
+                _ => None,
+            },
+            Type::Named(n) => Some(n.clone()),
+            _ => None,
+        };
+        let var = if matches!(self.peek_kind(), TokenKind::Ident(_)) {
+            Some(self.expect_ident("Expected catch variable")?)
+        } else {
+            None
+        };
+        self.expect(&TokenKind::RParen, "Expected ')' after catch parameter")?;
+        Ok((ty_name, var))
     }
 
     fn parse_var_decls(&mut self) -> Result<Vec<Stmt>, TranspileError> {
