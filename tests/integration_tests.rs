@@ -1797,6 +1797,37 @@ fn test_source_map_diff_and_dependency_graph_api() {
     );
     let resp_proj = String::from_utf8_lossy(&oxide_bridge::server::handle_request_bytes(req_proj.as_bytes())).into_owned();
     assert!(resp_proj.contains("\"graph\"") && resp_proj.contains("\"is_cycle\":true"), "{}", resp_proj);
+
+    // /api/diff with multi-file project payload (e.g., Scene sc(1); referencing another header)
+    let multi_diff_body = oxide_bridge::json::JsonValue::Object(vec![
+        ("project_name".into(), oxide_bridge::json::JsonValue::Str("multi_diff".into())),
+        ("from".into(), oxide_bridge::json::JsonValue::Str("cpp".into())),
+        ("files".into(), oxide_bridge::json::JsonValue::Array(vec![
+            oxide_bridge::json::JsonValue::Object(vec![
+                ("path".into(), oxide_bridge::json::JsonValue::Str("scene.h".into())),
+                ("content".into(), oxide_bridge::json::JsonValue::Str("#pragma once\nstruct Scene { int sceneId; Scene(int id) : sceneId(id) {} };\n".into())),
+            ]),
+            oxide_bridge::json::JsonValue::Object(vec![
+                ("path".into(), oxide_bridge::json::JsonValue::Str("main.cpp".into())),
+                ("content".into(), oxide_bridge::json::JsonValue::Str("#include \"scene.h\"\nint main() { Scene sc(1); return sc.sceneId; }\n".into())),
+            ]),
+        ])),
+        ("config_a".into(), oxide_bridge::json::JsonValue::Object(vec![
+            ("naming_style".into(), oxide_bridge::json::JsonValue::Str("preserve".into())),
+        ])),
+        ("config_b".into(), oxide_bridge::json::JsonValue::Object(vec![
+            ("naming_style".into(), oxide_bridge::json::JsonValue::Str("idiomatic".into())),
+        ])),
+    ])
+    .to_json_string();
+    let req_multi_diff = format!(
+        "POST /api/diff HTTP/1.1\r\nHost: localhost\r\nContent-Length: {}\r\n\r\n{}",
+        multi_diff_body.len(),
+        multi_diff_body
+    );
+    let resp_multi_diff = String::from_utf8_lossy(&oxide_bridge::server::handle_request_bytes(req_multi_diff.as_bytes())).into_owned();
+    assert!(resp_multi_diff.contains("\"ok\":true") && resp_multi_diff.contains("\"diff_lines\""), "{}", resp_multi_diff);
+    assert!(resp_multi_diff.contains("scene_id"), "{}", resp_multi_diff);
 }
 
 #[test]

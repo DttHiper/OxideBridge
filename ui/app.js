@@ -2867,27 +2867,40 @@
   const runDiffBtn = document.getElementById("run-diff-btn");
 
   async function runDiff() {
+    const isMulti = state.mode === "multifile";
     const code = srcEditor.value;
-    if (!code.trim()) {
+    if (!isMulti && !code.trim()) {
       toast(t("verify_enter_code"), "err");
       return;
     }
+    if (isMulti && state.projectFiles.length === 0) {
+      toast(t("verify_proj_enter"), "err");
+      return;
+    }
+    const payload = {
+      config_a: {
+        cpp_std: diffACppStd?.value || "c++17",
+        naming_style: diffANaming?.value || "preserve",
+        strict_safe: Boolean(diffAStrict?.checked),
+      },
+      config_b: {
+        cpp_std: diffBCppStd?.value || "c++23",
+        naming_style: diffBNaming?.value || "preserve",
+        strict_safe: Boolean(diffBStrict?.checked),
+      },
+    };
+    if (isMulti) {
+      payload.project_name = state.projectName;
+      payload.from = state.projectFrom;
+      payload.to = state.projectFrom === "cpp" ? "rust" : "cpp";
+      payload.files = state.projectFiles;
+    } else {
+      payload.code = code;
+      payload.from = state.from;
+      payload.to = state.to;
+    }
     try {
-      const data = await apiPost("/api/diff", {
-        code,
-        from: state.from,
-        to: state.to,
-        config_a: {
-          cpp_std: diffACppStd?.value || "c++17",
-          naming_style: diffANaming?.value || "preserve",
-          strict_safe: Boolean(diffAStrict?.checked),
-        },
-        config_b: {
-          cpp_std: diffBCppStd?.value || "c++23",
-          naming_style: diffBNaming?.value || "preserve",
-          strict_safe: Boolean(diffBStrict?.checked),
-        },
-      });
+      const data = await apiPost("/api/diff", payload);
       if (!data.ok) {
         toast(data.error || t("status_err"), "err");
         return;

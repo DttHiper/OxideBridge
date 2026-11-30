@@ -717,18 +717,54 @@ fn handle_diff(body: &[u8]) -> Vec<u8> {
         }
     }
 
-    let left_res = match transpile_with_config(code, from, to, &opts_a) {
-        Ok(r) => r,
-        Err(e) => return json_response(200, err_json(e.to_string())),
-    };
-    let right_res = match transpile_with_config(code, from, to, &opts_b) {
-        Ok(r) => r,
-        Err(e) => return json_response(200, err_json(e.to_string())),
-    };
+    let (left_code, right_code, left_quality, right_quality) =
+        if matches!(json.get("files"), Some(JsonValue::Array(a)) if !a.is_empty()) {
+            let project_name = json.get_str("project_name").unwrap_or("oxide_project");
+            let files = parse_project_files(&json);
+            let proj_from = json
+                .get_str("from")
+                .and_then(Language::from_str_name)
+                .or_else(|| detect_project_language(&files))
+                .unwrap_or(Language::Cpp);
+            let proj_to = proj_from.opposite();
+            let res_a = match match proj_from {
+                Language::Cpp => transpile_cpp_project_with_options(project_name, &files, &opts_a),
+                Language::Rust => transpile_rust_project_with_options(project_name, &files, &opts_a),
+            } {
+                Ok(r) => r,
+                Err(e) => return json_response(200, err_json(e.to_string())),
+            };
+            let res_b = match match proj_from {
+                Language::Cpp => transpile_cpp_project_with_options(project_name, &files, &opts_b),
+                Language::Rust => transpile_rust_project_with_options(project_name, &files, &opts_b),
+            } {
+                Ok(r) => r,
+                Err(e) => return json_response(200, err_json(e.to_string())),
+            };
+            let join_files = |fs: &[ProjectFile]| -> String {
+                fs.iter()
+                    .map(|f| format!("// === {} ===\n{}", f.path, f.content.trim_end()))
+                    .collect::<Vec<_>>()
+                    .join("\n\n")
+            };
+            let lq = analyze_project_files(&res_a.files, proj_to, opts_a.strict_safe_rust);
+            let rq = analyze_project_files(&res_b.files, proj_to, opts_b.strict_safe_rust);
+            (join_files(&res_a.files), join_files(&res_b.files), lq, rq)
+        } else {
+            let left_res = match transpile_with_config(code, from, to, &opts_a) {
+                Ok(r) => r,
+                Err(e) => return json_response(200, err_json(e.to_string())),
+            };
+            let right_res = match transpile_with_config(code, from, to, &opts_b) {
+                Ok(r) => r,
+                Err(e) => return json_response(200, err_json(e.to_string())),
+            };
+            let lq = analyze_code(&left_res.code, to, opts_a.strict_safe_rust);
+            let rq = analyze_code(&right_res.code, to, opts_b.strict_safe_rust);
+            (left_res.code, right_res.code, lq, rq)
+        };
 
-    let left_quality = analyze_code(&left_res.code, to, opts_a.strict_safe_rust);
-    let right_quality = analyze_code(&right_res.code, to, opts_b.strict_safe_rust);
-    let (lines, summary) = compute_line_diff(&left_res.code, &right_res.code);
+    let (lines, summary) = compute_line_diff(&left_code, &right_code);
 
     let diff_json = JsonValue::Array(
         lines
@@ -755,8 +791,8 @@ fn handle_diff(body: &[u8]) -> Vec<u8> {
         200,
         JsonValue::Object(vec![
             ("ok".into(), JsonValue::Bool(true)),
-            ("left_code".into(), JsonValue::Str(left_res.code)),
-            ("right_code".into(), JsonValue::Str(right_res.code)),
+            ("left_code".into(), JsonValue::Str(left_code)),
+            ("right_code".into(), JsonValue::Str(right_code)),
             ("left_quality".into(), quality_to_json(&left_quality)),
             ("right_quality".into(), quality_to_json(&right_quality)),
             ("diff_lines".into(), diff_json),
