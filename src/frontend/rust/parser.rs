@@ -112,6 +112,20 @@ impl Parser {
     }
 
     fn parse_top_level_item(&mut self, items: &mut Vec<Item>) -> Result<(), TranspileError> {
+        let mut is_test = false;
+        let mut is_repr_c = false;
+        let mut is_no_mangle = false;
+        let mut is_cfg_test = false;
+        while let TokenKind::Attr(attr) = self.peek_kind().clone() {
+            self.advance();
+            match attr.as_str() {
+                "test" => is_test = true,
+                "cfg(test)" => is_cfg_test = true,
+                "repr(C)" => is_repr_c = true,
+                "no_mangle" => is_no_mangle = true,
+                _ => {}
+            }
+        }
         if self.check(&TokenKind::KwUse) {
             self.skip_until_semi();
             return Ok(());
@@ -121,25 +135,56 @@ impl Parser {
             self.skip_until_semi();
             return Ok(());
         }
+        let mut is_extern_c = is_no_mangle;
+        if let TokenKind::Ident(s) = self.peek_kind() {
+            if s == "extern" {
+                self.advance();
+                if matches!(self.peek_kind(), TokenKind::StringLit(_)) {
+                    self.advance();
+                }
+                is_extern_c = true;
+            }
+        }
         match self.peek_kind() {
             TokenKind::KwMod => {
                 self.advance();
                 let _mod_name = self.expect_ident("Expected module name after 'mod'")?;
                 if self.eat(&TokenKind::LBrace) {
+                    let prev_len = items.len();
                     while !self.check(&TokenKind::RBrace) && !self.check(&TokenKind::Eof) {
                         self.parse_top_level_item(items)?;
                     }
                     self.expect(&TokenKind::RBrace, "Expected '}' closing inline mod")?;
+                    if is_cfg_test {
+                        for it in &mut items[prev_len..] {
+                            if let Item::Function(f) = it {
+                                f.test_suite = f.test_suite.take().or_else(|| Some("tests".to_string()));
+                            }
+                        }
+                    }
                 } else {
                     self.expect(&TokenKind::Semi, "Expected ';' or '{' after mod name")?;
                 }
             }
             TokenKind::KwConst => items.push(Item::Const(self.parse_const()?)),
             TokenKind::KwType => items.push(self.parse_type_alias()?),
-            TokenKind::KwStruct => items.push(Item::Struct(self.parse_struct()?)),
-            TokenKind::KwEnum => items.push(Item::Enum(self.parse_enum()?)),
+            TokenKind::KwStruct => {
+                let mut s = self.parse_struct()?;
+                s.is_repr_c = is_repr_c;
+                items.push(Item::Struct(s));
+            }
+            TokenKind::KwEnum => {
+                let mut e = self.parse_enum()?;
+                e.is_repr_c = is_repr_c;
+                items.push(Item::Enum(e));
+            }
             TokenKind::KwImpl => items.push(Item::Impl(self.parse_impl()?)),
-            TokenKind::KwFn => items.push(Item::Function(self.parse_function(is_pub)?)),
+            TokenKind::KwFn => {
+                let mut f = self.parse_function(is_pub)?;
+                f.is_test = is_test;
+                f.is_extern = is_extern_c;
+                items.push(Item::Function(f));
+            }
             TokenKind::Ident(s) if s == "static" => {
                 self.advance();
                 let _is_mut = self.eat(&TokenKind::KwMut);
@@ -306,6 +351,7 @@ impl Parser {
             is_generator: false,
             generator_yield_ty: None,
             is_forward_decl: false,
+            is_repr_c: false,
         })
     }
 
@@ -356,7 +402,7 @@ impl Parser {
             }
         }
         self.expect(&TokenKind::RBrace, "Expected '}' after enum")?;
-        Ok(EnumDef { name, variants })
+        Ok(EnumDef { name, variants, is_repr_c: false })
     }
 
     fn parse_impl(&mut self) -> Result<ImplBlock, TranspileError> {
@@ -459,6 +505,8 @@ impl Parser {
             is_static: false,
             is_inline: false,
             is_extern: false,
+            is_test: false,
+            test_suite: None,
         })
     }
 
@@ -591,6 +639,9 @@ impl Parser {
                     return Ok(Type::PriorityQueue(Box::new(args.remove(0))))
                 }
                 "Box" if args.len() == 1 => return Ok(Type::UniquePtr(Box::new(args.remove(0)))),
+                "Arc" if args.len() == 1 => return Ok(Type::Arc(Box::new(args.remove(0)))),
+                "Mutex" if args.len() == 1 => return Ok(Type::MutexOf(Box::new(args.remove(0)))),
+                "JoinHandle" if args.len() == 1 => return Ok(Type::Thread),
                 "HashMap" if args.len() == 2 => {
                     let v = args.pop().unwrap();
                     let k = args.pop().unwrap();
@@ -626,6 +677,13 @@ impl Parser {
             "f32" => Type::F32,
             "f64" => Type::F64,
             "String" | "str" => Type::String,
+            "AtomicBool" => Type::Atomic(Box::new(Type::Bool)),
+            "AtomicI32" => Type::Atomic(Box::new(Type::I32)),
+            "AtomicI64" => Type::Atomic(Box::new(Type::I64)),
+            "AtomicU32" => Type::Atomic(Box::new(Type::U32)),
+            "AtomicU64" => Type::Atomic(Box::new(Type::U64)),
+            "AtomicUsize" => Type::Atomic(Box::new(Type::USize)),
+            "AtomicIsize" => Type::Atomic(Box::new(Type::ISize)),
             _ => Type::Named(full_name),
         })
     }
@@ -1306,6 +1364,35 @@ impl Parser {
                         format: fmt,
                         args: rest,
                     });
+                }
+                if name == "assert_eq" || name == "assert_ne" {
+                    let is_eq = name == "assert_eq";
+                    self.advance();
+                    self.advance();
+                    let args = self.parse_paren_args()?;
+                    let _ = self.eat(&TokenKind::Semi);
+                    if args.len() >= 2 {
+                        return Ok(if is_eq {
+                            Stmt::AssertEq {
+                                left: args[0].clone(),
+                                right: args[1].clone(),
+                            }
+                        } else {
+                            Stmt::AssertNe {
+                                left: args[0].clone(),
+                                right: args[1].clone(),
+                            }
+                        });
+                    }
+                }
+                if name == "assert" {
+                    self.advance();
+                    self.advance();
+                    let args = self.parse_paren_args()?;
+                    let _ = self.eat(&TokenKind::Semi);
+                    if let Some(cond) = args.into_iter().next() {
+                        return Ok(Stmt::Assert { cond });
+                    }
                 }
             }
         }

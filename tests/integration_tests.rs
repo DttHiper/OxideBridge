@@ -151,7 +151,7 @@ fn test_ui_http_routes_end_to_end() {
     assert!(h.contains("200 OK"));
     let health = parse_json(&b).unwrap();
     assert_eq!(health.get_str("status"), Some("ok"));
-    assert_eq!(health.get_str("version"), Some("1.2.0"));
+    assert_eq!(health.get_str("version"), Some(env!("CARGO_PKG_VERSION")));
 
     let (h, b) = http_get("/api/examples");
     assert!(h.contains("200 OK"));
@@ -1415,7 +1415,7 @@ fn test_updater_http_endpoints_and_ui_modal_markup() {
 
     let (h, html) = http_get("/");
     assert!(h.contains("200 OK"));
-    assert!(html.contains("v1.2.0"));
+    assert!(html.contains(concat!("v", env!("CARGO_PKG_VERSION"))));
     assert!(html.contains("update-modal-backdrop"));
     assert!(html.contains("update-skip-btn"));
     assert!(html.contains("update-later-btn"));
@@ -1479,3 +1479,408 @@ fn test_cli_watch_mode_single_and_multifile() {
 
     let _ = fs::remove_dir_all(&base);
 }
+
+#[test]
+fn test_toml_config_and_type_mappings() {
+    use oxide_bridge::config::{parse_toml_config, NamingStyle};
+    use oxide_bridge::{transpile_with_config, TranspileOptions};
+
+    let toml_src = r#"
+# OxideBridge project config
+cpp_std = "c++23"
+strict_safe_rust = true
+naming_style = "idiomatic"
+ignore_dirs = ["build", "target", "vendor"]
+
+[type_mappings]
+MyHandle = "u64"
+"#;
+    let cfg = parse_toml_config(toml_src).expect("TOML parse failed");
+    assert_eq!(cfg.cpp_std, "c++23");
+    assert!(cfg.strict_safe_rust);
+    assert_eq!(cfg.naming_style, NamingStyle::Idiomatic);
+    assert_eq!(cfg.ignore_dirs, vec!["build", "target", "vendor"]);
+    assert_eq!(cfg.type_mappings.get("MyHandle").map(String::as_str), Some("u64"));
+
+    let cpp_src = "MyHandle nextId(MyHandle curId) { return curId + 1; }\nint main() { return 0; }\n";
+    let opts = TranspileOptions::from(&cfg);
+    let res = transpile_with_config(cpp_src, Language::Cpp, Language::Rust, &opts).unwrap();
+    assert!(res.code.contains("fn next_id(cur_id: u64) -> u64"), "got:\n{}", res.code);
+}
+
+#[test]
+fn test_idiomatic_naming_bidirectional_and_multifile() {
+    use oxide_bridge::config::NamingStyle;
+    use oxide_bridge::project::{transpile_cpp_project_with_options, ProjectFile};
+    use oxide_bridge::{transpile_with_config, TranspileOptions};
+
+    let opts = TranspileOptions {
+        naming_style: NamingStyle::Idiomatic,
+        ..TranspileOptions::default()
+    };
+
+    // C++ -> Rust idiomatic
+    let cpp_src = r#"
+#include <iostream>
+const int maxCount = 5;
+struct user_profile { int userId; };
+int computeTotal(user_profile p) { return p.userId + maxCount; }
+int main() {
+    user_profile u{10};
+    std::cout << computeTotal(u) << "\n";
+    return 0;
+}
+"#;
+    let rs = transpile_with_config(cpp_src, Language::Cpp, Language::Rust, &opts).unwrap();
+    assert!(rs.code.contains("const MAX_COUNT"), "got:\n{}", rs.code);
+    assert!(rs.code.contains("struct UserProfile"), "got:\n{}", rs.code);
+    assert!(rs.code.contains("fn compute_total("), "got:\n{}", rs.code);
+    let rep = oxide_bridge::verifier::verify_equivalence(cpp_src, Language::Cpp, &rs.code, Language::Rust);
+    assert!(rep.success, "C++->Rust idiomatic verify failed: {:?}", rep.error);
+
+    // Rust -> C++ idiomatic
+    let rs_src = r#"
+const MAX_LIMIT: i32 = 1;
+struct ItemEntry { item_count: i32 }
+fn compute_sum(entry_val: ItemEntry) -> i32 { entry_val.item_count + MAX_LIMIT }
+fn main() {
+    let my_entry = ItemEntry { item_count: 41 };
+    println!("{}", compute_sum(my_entry));
+}
+"#;
+    let cpp = transpile_with_config(rs_src, Language::Rust, Language::Cpp, &opts).unwrap();
+    assert!(cpp.code.contains("struct ItemEntry"), "got:\n{}", cpp.code);
+    assert!(cpp.code.contains("computeSum("), "got:\n{}", cpp.code);
+    assert!(cpp.code.contains("itemCount"), "got:\n{}", cpp.code);
+    let rep2 = oxide_bridge::verifier::verify_equivalence(rs_src, Language::Rust, &cpp.code, Language::Cpp);
+    assert!(rep2.success, "Rust->C++ idiomatic verify failed: {:?}", rep2.error);
+
+    // Multi-file C++ -> Rust idiomatic
+    let proj_files = vec![
+        ProjectFile {
+            path: "math_ops.h".into(),
+            content: "#pragma once\nint addNumbers(int firstVal, int secondVal);\n".into(),
+        },
+        ProjectFile {
+            path: "math_ops.cpp".into(),
+            content: "#include \"math_ops.h\"\nint addNumbers(int firstVal, int secondVal) { return firstVal + secondVal; }\n".into(),
+        },
+        ProjectFile {
+            path: "main.cpp".into(),
+            content: "#include <iostream>\n#include \"math_ops.h\"\nint main() { std::cout << addNumbers(3, 4) << \"\\n\"; return 0; }\n".into(),
+        },
+    ];
+    let proj_res = transpile_cpp_project_with_options("idiomatic_proj", &proj_files, &opts).unwrap();
+    let main_rs = proj_res.files.iter().find(|f| f.path == "src/main.rs").unwrap();
+    assert!(main_rs.content.contains("add_numbers("), "got:\n{}", main_rs.content);
+    let proj_rep = oxide_bridge::verifier::verify_cpp_project_equivalence(&proj_files, &proj_res.files);
+    assert!(proj_rep.success, "Multi-file idiomatic verify failed: {:?}", proj_rep.error);
+}
+
+#[test]
+fn test_concurrency_atomics_threads_bidirectional() {
+    let cpp_src = fs::read_to_string("examples/v1_3_features/concurrency_atomics.cpp").unwrap();
+    let rs = oxide_bridge::transpile(&cpp_src, Language::Cpp, Language::Rust).unwrap();
+    assert!(rs.code.contains("AtomicI32"), "got:\n{}", rs.code);
+    assert!(rs.code.contains("std::thread::spawn"), "got:\n{}", rs.code);
+    let rep = oxide_bridge::verifier::verify_equivalence(&cpp_src, Language::Cpp, &rs.code, Language::Rust);
+    assert!(rep.success, "Atomics C++->Rust verify failed: {:?}", rep.error);
+
+    // Rust Arc<Mutex<i32>> + thread::spawn -> C++
+    let rs_src = r#"
+use std::sync::{Arc, Mutex};
+use std::thread;
+
+fn main() {
+    let val = Arc::new(Mutex::new(10));
+    let v2 = Arc::clone(&val);
+    let handle = thread::spawn(move || {
+        let mut g = v2.lock().unwrap();
+        *g += 32;
+    });
+    handle.join().unwrap();
+    println!("{}", *val.lock().unwrap());
+}
+"#;
+    let cpp = oxide_bridge::transpile(rs_src, Language::Rust, Language::Cpp).unwrap();
+    assert!(cpp.code.contains("#include <thread>"), "got:\n{}", cpp.code);
+    assert!(cpp.code.contains("#include <mutex>"), "got:\n{}", cpp.code);
+    let rep2 = oxide_bridge::verifier::verify_equivalence(rs_src, Language::Rust, &cpp.code, Language::Cpp);
+    assert!(rep2.success, "Concurrency Rust->C++ verify failed: {:?}", rep2.error);
+}
+
+#[test]
+fn test_unit_test_conversion_bidirectional() {
+    // C++ GTest/Catch2 -> Rust #[cfg(test)] #[test]
+    let cpp_tests = fs::read_to_string("examples/v1_3_features/unit_tests_gtest.cpp").unwrap();
+    let rs = oxide_bridge::transpile(&cpp_tests, Language::Cpp, Language::Rust).unwrap();
+    assert!(rs.code.contains("#[cfg(test)]"), "got:\n{}", rs.code);
+    assert!(rs.code.contains("#[test]"), "got:\n{}", rs.code);
+    assert!(rs.code.contains("assert_eq!"), "got:\n{}", rs.code);
+
+    // Compile and run generated Rust tests using rustc --test
+    let tmp = std::env::temp_dir().join(format!("oxide_utest_rs_{}", std::process::id()));
+    let _ = fs::create_dir_all(&tmp);
+    let rs_file = tmp.join("tests.rs");
+    let rs_bin = tmp.join(if cfg!(windows) { "tests.exe" } else { "tests" });
+    fs::write(&rs_file, &rs.code).unwrap();
+    let compile = std::process::Command::new("rustc")
+        .args(["--test", rs_file.to_str().unwrap(), "-o", rs_bin.to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert!(compile.status.success(), "rustc --test failed: {}", String::from_utf8_lossy(&compile.stderr));
+    let run = std::process::Command::new(&rs_bin).output().unwrap();
+    assert!(run.status.success(), "Rust unit tests failed");
+
+    // Rust #[test] -> C++ TEST(...)
+    let rs_tests = fs::read_to_string("examples/v1_3_features/unit_tests_rust.rs").unwrap();
+    let cpp = oxide_bridge::transpile(&rs_tests, Language::Rust, Language::Cpp).unwrap();
+    assert!(cpp.code.contains("TEST("), "got:\n{}", cpp.code);
+    assert!(cpp.code.contains("EXPECT_EQ("), "got:\n{}", cpp.code);
+    let cpp_file = tmp.join("tests.cpp");
+    let cpp_bin = tmp.join(if cfg!(windows) { "tests_cpp.exe" } else { "tests_cpp" });
+    fs::write(&cpp_file, &cpp.code).unwrap();
+    let c_compile = std::process::Command::new("clang++")
+        .args(["-std=c++20", "-O2", cpp_file.to_str().unwrap(), "-o", cpp_bin.to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert!(c_compile.status.success(), "clang++ test failed: {}", String::from_utf8_lossy(&c_compile.stderr));
+    let c_run = std::process::Command::new(&cpp_bin).output().unwrap();
+    assert!(c_run.status.success(), "C++ unit tests failed");
+    let _ = fs::remove_dir_all(&tmp);
+}
+
+#[test]
+fn test_ffi_bridge_generation_and_api() {
+    let hdr = fs::read_to_string("examples/v1_3_features/ffi_bridge.h").unwrap();
+    let rust_ffi = oxide_bridge::ffi::generate_rust_ffi_from_cpp_header(&hdr, Some("my_native")).unwrap();
+    assert!(rust_ffi.contains("#[repr(C)]"), "got:\n{}", rust_ffi);
+    assert!(rust_ffi.contains("#[link(name = \"my_native\")]"), "got:\n{}", rust_ffi);
+    assert!(rust_ffi.contains("extern \"C\""), "got:\n{}", rust_ffi);
+    assert!(rust_ffi.contains("pub fn safe_ffi_add("), "got:\n{}", rust_ffi);
+    assert!(rust_ffi.contains("CString::new"), "got:\n{}", rust_ffi);
+
+    let rs_src = fs::read_to_string("examples/v1_3_features/ffi_exports.rs").unwrap();
+    let c_hdr = oxide_bridge::ffi::generate_c_header_from_rust(&rs_src, Some("EXPORTS_H")).unwrap();
+    assert!(c_hdr.contains("#ifndef EXPORTS_H"), "got:\n{}", c_hdr);
+    assert!(c_hdr.contains("typedef struct Point2D"), "got:\n{}", c_hdr);
+    assert!(c_hdr.contains("int32_t fast_add(int32_t a, int32_t b);"), "got:\n{}", c_hdr);
+
+    // Server /api/config & /api/ffi
+    let req_cfg = b"GET /api/config HTTP/1.1\r\nHost: localhost\r\n\r\n";
+    let resp_cfg = String::from_utf8_lossy(&oxide_bridge::server::handle_request_bytes(req_cfg)).into_owned();
+    assert!(resp_cfg.contains("200 OK") && resp_cfg.contains("\"cpp_std\""));
+
+    let body = oxide_bridge::json::JsonValue::Object(vec![
+        ("code".into(), oxide_bridge::json::JsonValue::Str(rs_src)),
+        ("to".into(), oxide_bridge::json::JsonValue::Str("h".into())),
+    ])
+    .to_json_string();
+    let req_ffi = format!(
+        "POST /api/ffi HTTP/1.1\r\nHost: localhost\r\nContent-Length: {}\r\n\r\n{}",
+        body.len(),
+        body
+    );
+    let resp_ffi = String::from_utf8_lossy(&oxide_bridge::server::handle_request_bytes(req_ffi.as_bytes())).into_owned();
+    assert!(resp_ffi.contains("200 OK") && resp_ffi.contains("fast_add"));
+}
+
+#[test]
+fn test_multi_input_fuzz_bounds_and_sanitizers() {
+    let cpp_src = fs::read_to_string("examples/v1_3_features/stdin_calc.cpp").unwrap();
+    let rs = oxide_bridge::transpile(&cpp_src, Language::Cpp, Language::Rust).unwrap();
+    let vopts = oxide_bridge::verifier::VerifyOptions {
+        cpp_std: Some("c++20".to_string()),
+        inputs: vec![("custom1".to_string(), "42\n".to_string())],
+        fuzz_bounds: true,
+        sanitizers: true,
+    };
+    let rep = oxide_bridge::verifier::verify_equivalence_with_options(
+        &cpp_src,
+        Language::Cpp,
+        &rs.code,
+        Language::Rust,
+        &vopts,
+    );
+    assert!(rep.success, "Multi-input / fuzz-bounds verify failed: {:?}", rep.error);
+    assert_eq!(rep.case_results.len(), 7); // 1 custom + 6 boundary cases
+    assert!(rep.case_results.iter().all(|c| c.passed));
+    let san = rep.sanitizer_report.expect("sanitizer report missing");
+    assert!(!san.cpp_sanitizer_message.is_empty());
+    assert!(!san.miri_message.is_empty());
+}
+
+#[test]
+fn test_quick_fix_analysis_and_apply_api() {
+    let sample_rs = "fn main() {\n    let s = \"hi\".to_string().clone();\n    let v = unsafe { 1 + 2 };\n    println!(\"{} {}\", s, v);\n}\n";
+    let q = oxide_bridge::analyzer::analyze_code(sample_rs, Language::Rust, true);
+    assert!(!q.quick_fixes.is_empty(), "Expected quick_fixes");
+    let clone_fix = q
+        .quick_fixes
+        .iter()
+        .find(|f| f.rule_id == "redundant-clone")
+        .expect("Expected redundant-clone quick_fix");
+
+    let body = oxide_bridge::json::JsonValue::Object(vec![
+        ("code".into(), oxide_bridge::json::JsonValue::Str(sample_rs.to_string())),
+        ("line".into(), oxide_bridge::json::JsonValue::Number(clone_fix.line as f64)),
+        ("original_snippet".into(), oxide_bridge::json::JsonValue::Str(clone_fix.original_snippet.clone())),
+        ("suggested_fix".into(), oxide_bridge::json::JsonValue::Str(clone_fix.suggested_fix.clone())),
+        ("lang".into(), oxide_bridge::json::JsonValue::Str("rust".to_string())),
+        ("strict_safe".into(), oxide_bridge::json::JsonValue::Bool(true)),
+    ])
+    .to_json_string();
+    let req = format!(
+        "POST /api/apply-fix HTTP/1.1\r\nHost: localhost\r\nContent-Length: {}\r\n\r\n{}",
+        body.len(),
+        body
+    );
+    let resp = String::from_utf8_lossy(&oxide_bridge::server::handle_request_bytes(req.as_bytes())).into_owned();
+    assert!(resp.contains("200 OK"), "resp: {}", resp);
+    assert!(resp.contains("\"ok\":true"), "resp: {}", resp);
+    assert!(!resp.contains(".to_string().clone()"), "clone should be removed: {}", resp);
+}
+
+#[test]
+fn test_source_map_diff_and_dependency_graph_api() {
+    let cpp_src = "int add_vals(int a, int b) {\n    return a + b;\n}\nint main() {\n    return add_vals(2, 3);\n}\n";
+    let res = oxide_bridge::transpile(cpp_src, Language::Cpp, Language::Rust).unwrap();
+    assert!(!res.source_map.is_empty(), "Expected source_map entries");
+    assert!(!res.ir_nodes.is_empty(), "Expected ir_nodes entries");
+    assert!(res.source_map.iter().any(|e| e.ir_id == "fn:add_vals"));
+
+    // /api/diff
+    let diff_body = oxide_bridge::json::JsonValue::Object(vec![
+        ("code".into(), oxide_bridge::json::JsonValue::Str("struct MyBox { int myVal; };\nint getVal(MyBox b) { return b.myVal; }\n".into())),
+        ("from".into(), oxide_bridge::json::JsonValue::Str("cpp".into())),
+        ("to".into(), oxide_bridge::json::JsonValue::Str("rust".into())),
+        ("config_a".into(), oxide_bridge::json::JsonValue::Object(vec![
+            ("naming_style".into(), oxide_bridge::json::JsonValue::Str("preserve".into())),
+        ])),
+        ("config_b".into(), oxide_bridge::json::JsonValue::Object(vec![
+            ("naming_style".into(), oxide_bridge::json::JsonValue::Str("idiomatic".into())),
+        ])),
+    ])
+    .to_json_string();
+    let req_diff = format!(
+        "POST /api/diff HTTP/1.1\r\nHost: localhost\r\nContent-Length: {}\r\n\r\n{}",
+        diff_body.len(),
+        diff_body
+    );
+    let resp_diff = String::from_utf8_lossy(&oxide_bridge::server::handle_request_bytes(req_diff.as_bytes())).into_owned();
+    assert!(resp_diff.contains("200 OK") && resp_diff.contains("\"diff_lines\""), "{}", resp_diff);
+    assert!(resp_diff.contains("get_val"), "{}", resp_diff);
+
+    // /api/transpile-project with circular deps -> graph.edges[].is_cycle == true
+    let proj_body = oxide_bridge::json::JsonValue::Object(vec![
+        ("project_name".into(), oxide_bridge::json::JsonValue::Str("cyc_graph".into())),
+        ("files".into(), oxide_bridge::json::JsonValue::Array(vec![
+            oxide_bridge::json::JsonValue::Object(vec![
+                ("path".into(), oxide_bridge::json::JsonValue::Str("a.h".into())),
+                ("content".into(), oxide_bridge::json::JsonValue::Str("#pragma once\n#include \"b.h\"\nstruct A { int x; };\n".into())),
+            ]),
+            oxide_bridge::json::JsonValue::Object(vec![
+                ("path".into(), oxide_bridge::json::JsonValue::Str("b.h".into())),
+                ("content".into(), oxide_bridge::json::JsonValue::Str("#pragma once\n#include \"a.h\"\nstruct B { int y; };\n".into())),
+            ]),
+            oxide_bridge::json::JsonValue::Object(vec![
+                ("path".into(), oxide_bridge::json::JsonValue::Str("main.cpp".into())),
+                ("content".into(), oxide_bridge::json::JsonValue::Str("#include \"a.h\"\nint main() { return 0; }\n".into())),
+            ]),
+        ])),
+    ])
+    .to_json_string();
+    let req_proj = format!(
+        "POST /api/transpile-project HTTP/1.1\r\nHost: localhost\r\nContent-Length: {}\r\n\r\n{}",
+        proj_body.len(),
+        proj_body
+    );
+    let resp_proj = String::from_utf8_lossy(&oxide_bridge::server::handle_request_bytes(req_proj.as_bytes())).into_owned();
+    assert!(resp_proj.contains("\"graph\"") && resp_proj.contains("\"is_cycle\":true"), "{}", resp_proj);
+}
+
+#[test]
+fn test_phase4_cli_pipe_wasm_and_packaging_assets() {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+
+    let bin = env!("CARGO_BIN_EXE_oxide-bridge");
+
+    // 1. CLI pipe: transpile - --from cpp --to rust
+    let mut child = Command::new(bin)
+        .args(["transpile", "-", "--from", "cpp", "--to", "rust"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn oxide-bridge transpile -");
+    child
+        .stdin
+        .as_mut()
+        .unwrap()
+        .write_all(b"int mul2(int x) { return x * 2; }\n")
+        .unwrap();
+    let out = child.wait_with_output().unwrap();
+    assert!(out.status.success(), "stderr: {}", String::from_utf8_lossy(&out.stderr));
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(stdout.contains("fn mul2(x: i32) -> i32"), "stdout: {}", stdout);
+
+    // 2. CLI pipe: ffi - --to rust
+    let mut ffi_child = Command::new(bin)
+        .args(["ffi", "-", "--to", "rust"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn oxide-bridge ffi -");
+    ffi_child
+        .stdin
+        .as_mut()
+        .unwrap()
+        .write_all(b"int add_nums(int a, int b);\n")
+        .unwrap();
+    let ffi_out = ffi_child.wait_with_output().unwrap();
+    assert!(ffi_out.status.success(), "stderr: {}", String::from_utf8_lossy(&ffi_out.stderr));
+    let ffi_stdout = String::from_utf8_lossy(&ffi_out.stdout);
+    assert!(ffi_stdout.contains("extern \"C\""), "ffi_stdout: {}", ffi_stdout);
+
+    // 3. WASM JSON handlers
+    let t_res = oxide_bridge::wasm::wasm_transpile_str(
+        r#"{"code":"int sq(int n) { return n * n; }","from":"cpp","to":"rust"}"#,
+    );
+    assert_eq!(t_res.get_bool("ok"), Some(true), "t_res: {:?}", t_res);
+    assert!(t_res.get_str("code").unwrap_or("").contains("fn sq"));
+
+    let ir_res = oxide_bridge::wasm::wasm_dump_ir_str(
+        r#"{"code":"int sq(int n) { return n * n; }","from":"cpp"}"#,
+    );
+    assert_eq!(ir_res.get_bool("ok"), Some(true));
+
+    let diff_res = oxide_bridge::wasm::wasm_diff_str(
+        r#"{"code":"int getVal() { return 1; }","from":"cpp","to":"rust","config_a":{"naming_style":"preserve"},"config_b":{"naming_style":"idiomatic"}}"#,
+    );
+    assert_eq!(diff_res.get_bool("ok"), Some(true));
+
+    let ffi_res = oxide_bridge::wasm::wasm_ffi_str(
+        r#"{"code":"int ping(int v);","to":"rust"}"#,
+    );
+    assert_eq!(ffi_res.get_bool("ok"), Some(true));
+
+    // 4. Packaging, playground & VS Code extension assets exist and are non-empty
+    let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+    for rel in [
+        "extensions/vscode/package.json",
+        "extensions/vscode/extension.js",
+        "playground/index.html",
+        "packaging/homebrew/oxidebridge.rb",
+        "packaging/scoop/oxidebridge.json",
+        "packaging/winget/OxideBridge.OxideBridge.yaml",
+        "packaging/winget/OxideBridge.OxideBridge.locale.en-US.yaml",
+        "packaging/winget/OxideBridge.OxideBridge.installer.yaml",
+    ] {
+        let p = manifest_dir.join(rel);
+        let meta = std::fs::metadata(&p).unwrap_or_else(|e| panic!("missing {}: {}", rel, e));
+        assert!(meta.len() > 0, "empty asset {}", rel);
+    }
+}
+

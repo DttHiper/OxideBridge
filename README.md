@@ -10,22 +10,27 @@ In addition to single-file **C++ ↔ Rust** transpilation, it supports **bidirec
 
 ## Features
 
-- **Zero External Dependencies**: The transpiler engine, embedded HTTP/JSON server, and PKZIP archiver are written purely in the Rust standard library (`std`).
+- **Zero External Dependencies**: The transpiler engine, `oxidebridge.toml` parser, diff engine, WASM ABI, embedded HTTP/JSON server, and PKZIP archiver are written purely in the Rust standard library (`std`).
 - **Bidirectional Transpilation (C++ ↔ Rust)**:
   - **C++20 → Rust**: Classes, inheritance, `virtual`/`override`, CRTP templates, operator overloading, smart pointers (`unique_ptr`, `shared_ptr`), lambdas, STL containers & algorithms (`vector`, `map`, `set`, `unordered_set`, `deque`, `stack`, `priority_queue`, `optional`, `variant`, `tuple`, `ostringstream`), coroutines (`co_yield`), C variadic arguments, and automatic `mut` inference.
   - **Rust → C++17 / C++20 / C++23**: `Result<T, E>` & `?` error propagation, recursive `Box<T>` types, generic `struct`/`impl`/`fn` templates, closures & `fn(...)` pointers, `BTreeSet` / `HashSet` / `VecDeque` / `BinaryHeap` / `BTreeMap`, `struct` enum variants, `match` guards, range patterns, wrapping bitwise ops, and `type` aliases (with configurable target C++ standard).
+  - **Concurrency & Unit Tests**: Maps `std::thread`, `std::mutex`, `std::lock_guard`, `std::unique_lock`, `std::atomic<T>` ↔ `std::thread::spawn`, `Arc<Mutex<T>>`, `Atomic*`; converts GoogleTest/Catch2 (`TEST`, `TEST_CASE`, `EXPECT_*`, `ASSERT_*`, `REQUIRE`) ↔ Rust `#[cfg(test)]` / `#[test]` / `assert*!`.
+  - **Project Config (`oxidebridge.toml`) & Idiomatic Naming (`--idiomatic-names`)**: Auto-discovers `oxidebridge.toml` (`cpp_std`, `strict_safe_rust`, `naming_style`, `ignore_dirs`, `[type_mappings]`) and supports `--idiomatic-names` (`camelCase` ↔ `snake_case`, `SCREAMING_SNAKE_CASE`, `UpperCamelCase`) consistently across single and multi-file projects.
+  - **FFI Bridge Generator (`oxide-bridge ffi`)**: Generates safe `#[repr(C)]` + `extern "C"` Rust wrappers from `.h`/`.hpp` headers, or C/C++-compatible `.h` headers from Rust `pub extern "C" fn` / `#[repr(C)]` sources.
 - **Bidirectional Multi-File Projects**:
   - **C++ → Rust Crate**: Local `#include "..."` graph resolution, `#ifndef` / `#pragma once` guards, forward declarations, and circular dependency handling (`entity.h` ↔ `scene.h`). Splits each `.cpp` unit into its own Rust module, isolates `static` functions, and gathers `extern` globals & `inline` helpers into `src/common.rs`.
   - **Rust → CMake C++ Project**: Parses multi-file Rust crates (`Cargo.toml`, `src/*.rs`), resolves `mod` / `use` dependencies, and generates `CMakeLists.txt`, `include/oxide_common.h`, `include/oxide_mods/<module>.h`, and `src/<module>.cpp`.
   - Both directions support folder selection, drag-and-drop, and one-click **ZIP** export.
-- **Automatic Equivalence Verification & Benchmarking (`--verify`)**: Compiles both source and target code with `clang++`/`g++` and `rustc`, compares `stdout` outputs, and benchmarks compile time, runtime execution (`µs`), and binary size.
-- **Code Quality Scoring & Formatting**:
-  - **Safety & Modernity Analyzer**: Computes a `A+`–`D` quality grade for generated code—tracking `unsafe` blocks, raw pointers, and `.clone()` calls for Rust (with an optional **Strict Safe Rust** mode), and modern constructs vs. raw allocations for C++.
+- **Advanced Equivalence Verification (`--verify`, `--inputs`, `--fuzz-bounds`, `--sanitizers`)**:
+  - Compiles both source and target code with `clang++`/`g++` and `rustc`, compares `stdout` outputs and exit codes, and benchmarks compile time, runtime execution (`µs`), and binary size.
+  - Supports multi-scenario stdin testing (`--inputs <file>`), automatic boundary fuzzing (`--fuzz-bounds`: `0`, `-1`, `1`, `INT_MAX`, `INT_MIN`, empty input), C++ ASan/UBSan (`--sanitizers` with graceful fallback), and optional `cargo miri` checks.
+- **Code Quality Scoring, Quick-Fix & Formatting**:
+  - **Safety & Modernity Analyzer**: Computes an `A+`–`D` quality grade with actionable **Quick-Fix** suggestions (`rule_id`, line, EN/TR message, one-click **Apply Fix** in the UI) for redundant `.clone()`, raw pointer loops, and `unsafe` blocks.
   - **Code Formatting**: Integrates with `rustfmt` and `clang-format` (manual or auto-format on transpile).
-- **Watch Mode (`watch`)**: Monitors a file or directory for changes and automatically re-transpiles (and optionally re-verifies) on save.
-- **macOS & Windows Desktop Studio (EN / TR)**:
-  - Native `OxideBridge.app` / `OxideBridge.dmg` for macOS and portable `OxideBridge.exe` / `OxideBridge-Windows-x64.zip` for Windows (x64).
-  - Split syntax-highlighted editor with **Live Mode**, Single/Multi-File mode, drag-and-drop, **IR Inspector**, **Batch Transpiler**, telemetry bar (parse/passes/codegen timings & IR item count), **Settings drawer**, Dark/Light theme, **English / Turkish** UI language switcher (English by default), and a built-in **Update Checker & In-App Updater** via GitHub Releases.
+- **Interactive Studio UI, WASM Playground & IDE Extension**:
+  - **Dual-Pane Studio**: Live Mode, Single/Multi-File modes, **Source Map** bidirectional cross-highlighting (`Source ↔ Target ↔ IR Inspector`), pure-SVG **Interactive Dependency Graph** (highlighting resolved circular dependencies), **Settings Diff** side-by-side comparison, Dark/Light themes, **English / Turkish** UI, and built-in GitHub Releases updater.
+  - **WASM Live Playground (`playground/`)**: Zero-server browser playground powered by `wasm32-unknown-unknown` (`src/wasm.rs`, `scripts/build_wasm.sh`).
+  - **VS Code / Antigravity Extension (`extensions/vscode/`)**: Transpile the active file or selection in-place via `oxide-bridge transpile -`.
 
 ---
 
@@ -120,17 +125,37 @@ To package directly on Windows (PowerShell):
 .\desktop\windows\build_win.ps1
 ```
 
+### Package Managers & Linux
+
+- **macOS (Homebrew)**: Formula template in [`packaging/homebrew/oxidebridge.rb`](packaging/homebrew/oxidebridge.rb)
+- **Windows (Scoop / Winget)**: Manifests in [`packaging/scoop/oxidebridge.json`](packaging/scoop/oxidebridge.json) and [`packaging/winget/`](packaging/winget/)
+- **Linux (`.deb` / `.AppImage`)**: Built by the release workflow (`.github/workflows/release.yml`)
+
+### Browser WASM Playground
+
+Build the zero-dependency `wasm32-unknown-unknown` module and serve `playground/`:
+
+```bash
+bash scripts/build_wasm.sh
+python3 -m http.server -d playground 8080
+```
+
 ### Command-Line Interface (CLI)
 
 ```bash
-# C++ -> Rust (with timing stats)
-./target/release/oxide-bridge transpile examples/cpp_to_rust/01_basics_and_math.cpp -o out.rs --stats
+# C++ -> Rust (with timing stats and idiomatic naming)
+./target/release/oxide-bridge transpile examples/cpp_to_rust/01_basics_and_math.cpp -o out.rs --idiomatic-names --stats
 
-# Rust -> C++20 with automatic compile & stdout verification
+# Pipe stdin -> stdout (logs to stderr)
+cat examples/cpp_to_rust/01_basics_and_math.cpp | ./target/release/oxide-bridge transpile - --from cpp --to rust
+
+# Rust -> C++20 with equivalence, boundary fuzzing, and sanitizer verification
+./target/release/oxide-bridge verify examples/v1_3_features/stdin_calc.cpp --fuzz-bounds --sanitizers
 ./target/release/oxide-bridge transpile examples/rust_to_cpp/01_basics_and_math.rs -o out.cpp --verify
 
-# Standalone equivalence verification
-./target/release/oxide-bridge verify examples/rust_to_cpp/01_basics_and_math.rs
+# Generate FFI bindings (C++ .h <-> Rust #[repr(C)] / extern "C")
+./target/release/oxide-bridge ffi examples/v1_3_features/ffi_bridge.h --to rust -o ffi_wrapper.rs
+./target/release/oxide-bridge ffi examples/v1_3_features/ffi_exports.rs --to h -o ffi_exports.h
 
 # Batch directory transpilation (supports --cpp-std c++17|c++20|c++23)
 ./target/release/oxide-bridge batch examples/rust_to_cpp generated/cpp --to cpp --cpp-std c++20 --verify
@@ -149,16 +174,19 @@ To package directly on Windows (PowerShell):
 
 ```text
 OxideBridge/
-├── Cargo.toml                  # Crate & binary definitions
+├── Cargo.toml                  # Crate & binary definitions (v1.3.0)
 ├── build.rs                    # Windows icon & version resource embedding
 ├── Makefile                    # Build, test, UI, and packaging targets
-├── .github/workflows/          # Automated macOS & Windows GitHub Release workflow
-├── src/                        # Transpiler engine, IR, passes, analyzer, formatter, updater, server, and verifier
+├── .github/workflows/          # Release (macOS/Windows/Linux) & WASM Playground workflows
+├── src/                        # Transpiler engine, IR, passes, config, diff, ffi, sourcemap, wasm, analyzer, server, verifier
 ├── ui/                         # Embedded web studio UI (EN / TR)
+├── playground/                 # Static WebAssembly Live Playground
+├── extensions/vscode/          # Lightweight VS Code / Antigravity extension
+├── packaging/                  # Homebrew, Scoop, and Winget manifests
 ├── desktop/
 │   ├── macos/                  # macOS WKWebView app & DMG scripts
 │   └── windows/                # Windows x64 desktop app & ZIP scripts
-├── examples/                   # Single-file, STL, edge-case, stress-test (v1–v3), and multi-file C++/Rust projects
+├── examples/                   # Single-file, STL, v1.3 features, stress-test (v1–v3), and multi-file projects
 ├── tests/                      # Integration & E2E verification tests
-└── scripts/                    # Python E2E verification suite
+└── scripts/                    # Python E2E suite & WASM build script
 ```

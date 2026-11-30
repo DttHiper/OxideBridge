@@ -1,5 +1,6 @@
+use oxide_bridge::config::{discover_config, load_config_file, NamingStyle, ProjectConfig};
 use oxide_bridge::diagnostics::Language;
-use oxide_bridge::{dump_ir, server, transpile, verifier};
+use oxide_bridge::{dump_ir, ffi, server, transpile_with_config, verifier, TranspileOptions};
 use std::collections::HashMap;
 use std::env;
 use std::fs;
@@ -14,10 +15,11 @@ fn print_help() {
         "OxideBridge v{} - Fast bidirectional C++ <-> Rust transpiler\n\n\
         USAGE:\n\
           oxide-bridge ui [--port <PORT>] [--host <HOST>] [--open]\n\
-          oxide-bridge transpile <input> [-o <output>] [--from cpp|rust] [--to rust|cpp] [--verify] [--stats]\n\
-          oxide-bridge verify <input> [--from cpp|rust] [--to rust|cpp]\n\
-          oxide-bridge batch <input_dir> <output_dir> [--to cpp|rust] [--cpp-std c++17|c++20|c++23] [--verify]\n\
-          oxide-bridge watch <input> <output> [--to cpp|rust] [--cpp-std c++17|c++20|c++23] [--verify] [--interval <ms>] [--max-cycles <N>]\n\
+          oxide-bridge transpile <input> [-o <output>] [--from cpp|rust] [--to rust|cpp] [--cpp-std c++17|c++20|c++23] [--idiomatic-names] [--config <path>] [--verify] [--stats]\n\
+          oxide-bridge verify <input> [--from cpp|rust] [--to rust|cpp] [--cpp-std c++17|c++20|c++23] [--idiomatic-names] [--config <path>]\n\
+          oxide-bridge batch <input_dir> <output_dir> [--to cpp|rust] [--cpp-std c++17|c++20|c++23] [--idiomatic-names] [--config <path>] [--verify]\n\
+          oxide-bridge watch <input> <output> [--to cpp|rust] [--cpp-std c++17|c++20|c++23] [--idiomatic-names] [--verify] [--interval <ms>] [--max-cycles <N>]\n\
+          oxide-bridge ffi <input> [-o <output>] [--to rust|c|h] [--lib <name>] [--guard <GUARD>]\n\
           oxide-bridge dump-ir <input> [--from cpp|rust]\n\
           oxide-bridge --help | --version",
         VERSION
@@ -49,6 +51,7 @@ fn main() {
         "verify" => cmd_verify(rest),
         "batch" => cmd_batch(rest),
         "watch" => cmd_watch(rest),
+        "ffi" => cmd_ffi(rest),
         "dump-ir" => cmd_dump_ir(rest),
         other => {
             eprintln!("Unknown subcommand '{}'. Use --help for usage.", other);
@@ -60,11 +63,53 @@ fn main() {
     }
 }
 
+fn resolve_effective_config(
+    config_path: Option<&Path>,
+    hint_path: Option<&Path>,
+) -> Result<ProjectConfig, String> {
+    if let Some(p) = config_path {
+        load_config_file(p)
+    } else {
+        Ok(discover_config(hint_path).0)
+    }
+}
+
+fn load_input_cases(path: &Path) -> Result<Vec<(String, String)>, String> {
+    let text = fs::read_to_string(path)
+        .map_err(|e| format!("Failed to read inputs file {:?}: {}", path, e))?;
+    let mut cases = Vec::new();
+    for (idx, line) in text.lines().enumerate() {
+        cases.push((format!("line:{}", idx + 1), format!("{}\n", line)));
+    }
+    Ok(cases)
+}
+
+fn print_verify_details(rep: &verifier::VerifyReport) {
+    for c in &rep.case_results {
+        let tag = if c.passed { "PASS" } else { "FAIL" };
+        eprintln!(
+            "  [{}] {} (exit {}/{})",
+            tag, c.label, c.orig_exit, c.target_exit
+        );
+    }
+    if let Some(ref san) = rep.sanitizer_report {
+        eprintln!("[sanitizers] C++: {}", san.cpp_sanitizer_message);
+        eprintln!("[sanitizers] Miri: {}", san.miri_message);
+    }
+}
+
 fn cmd_transpile(args: &[String]) -> i32 {
     let mut input: Option<PathBuf> = None;
     let mut output: Option<PathBuf> = None;
     let mut from: Option<Language> = None;
     let mut to: Option<Language> = None;
+    let mut cpp_std_override: Option<String> = None;
+    let mut naming_override: Option<NamingStyle> = None;
+    let mut strict_override: Option<bool> = None;
+    let mut config_path: Option<PathBuf> = None;
+    let mut inputs_file: Option<PathBuf> = None;
+    let mut fuzz_bounds = false;
+    let mut sanitizers = false;
     let mut verify = false;
     let mut stats = false;
 
@@ -87,8 +132,30 @@ fn cmd_transpile(args: &[String]) -> i32 {
                 i += 1;
                 to = args.get(i).and_then(|s| Language::from_str_name(s));
             }
+            "--cpp-std" => {
+                i += 1;
+                cpp_std_override = args.get(i).cloned();
+            }
+            "--idiomatic-names" => naming_override = Some(NamingStyle::Idiomatic),
+            "--preserve-names" => naming_override = Some(NamingStyle::Preserve),
+            "--strict-safe" => strict_override = Some(true),
+            "--config" => {
+                i += 1;
+                if i >= args.len() {
+                    eprintln!("Missing path after --config");
+                    return 1;
+                }
+                config_path = Some(PathBuf::from(&args[i]));
+            }
+            "--inputs" => {
+                i += 1;
+                inputs_file = args.get(i).map(PathBuf::from);
+            }
+            "--fuzz-bounds" => fuzz_bounds = true,
+            "--sanitizers" => sanitizers = true,
             "--verify" => verify = true,
             "--stats" => stats = true,
+            "-" => input = Some(PathBuf::from("-")),
             flag if flag.starts_with('-') => {
                 eprintln!("Unknown flag '{}'", flag);
                 return 1;
@@ -106,7 +173,29 @@ fn cmd_transpile(args: &[String]) -> i32 {
         }
     };
 
-    let from_lang = match from.or_else(|| infer_lang(&input_path)) {
+    let is_stdin = input_path.as_os_str() == "-";
+    let cfg_hint = if is_stdin { None } else { Some(input_path.as_path()) };
+    let cfg = match resolve_effective_config(config_path.as_deref(), cfg_hint) {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("Config error: {}", e);
+            return 1;
+        }
+    };
+    let mut opts = TranspileOptions::from(&cfg);
+    if let Some(s) = cpp_std_override {
+        opts.cpp_std = s;
+    }
+    if let Some(n) = naming_override {
+        opts.naming_style = n;
+    }
+    if let Some(st) = strict_override {
+        opts.strict_safe_rust = st;
+    }
+
+    let from_lang = match from
+        .or_else(|| if is_stdin { to.map(|t| t.opposite()) } else { infer_lang(&input_path) })
+    {
         Some(l) => l,
         None => {
             eprintln!("Cannot infer source language from {:?}; pass --from cpp|rust", input_path);
@@ -115,15 +204,24 @@ fn cmd_transpile(args: &[String]) -> i32 {
     };
     let to_lang = to.unwrap_or_else(|| from_lang.opposite());
 
-    let source = match fs::read_to_string(&input_path) {
-        Ok(s) => s,
-        Err(e) => {
-            eprintln!("Failed to read {:?}: {}", input_path, e);
+    let source = if is_stdin {
+        let mut buf = String::new();
+        if let Err(e) = std::io::Read::read_to_string(&mut std::io::stdin(), &mut buf) {
+            eprintln!("Failed to read stdin: {}", e);
             return 1;
+        }
+        buf
+    } else {
+        match fs::read_to_string(&input_path) {
+            Ok(s) => s,
+            Err(e) => {
+                eprintln!("Failed to read {:?}: {}", input_path, e);
+                return 1;
+            }
         }
     };
 
-    let res = match transpile(&source, from_lang, to_lang) {
+    let res = match transpile_with_config(&source, from_lang, to_lang, &opts) {
         Ok(r) => r,
         Err(e) => {
             eprintln!("Transpilation error: {}", e);
@@ -131,6 +229,7 @@ fn cmd_transpile(args: &[String]) -> i32 {
         }
     };
 
+    let has_out_file = output.is_some();
     if let Some(out_path) = output {
         if let Some(parent) = out_path.parent() {
             if !parent.as_os_str().is_empty() {
@@ -141,7 +240,7 @@ fn cmd_transpile(args: &[String]) -> i32 {
             eprintln!("Failed to write {:?}: {}", out_path, e);
             return 1;
         }
-        println!(
+        eprintln!(
             "Transpiled {:?} ({}) -> {:?} ({}) in {} us",
             input_path,
             from_lang.display_name(),
@@ -165,14 +264,46 @@ fn cmd_transpile(args: &[String]) -> i32 {
     }
 
     if verify {
-        let rep = verifier::verify_equivalence(&source, from_lang, &res.code, to_lang);
+        let input_cases = match inputs_file {
+            Some(ref p) => match load_input_cases(p) {
+                Ok(c) => c,
+                Err(e) => {
+                    eprintln!("{}", e);
+                    return 1;
+                }
+            },
+            None => Vec::new(),
+        };
+        let vopts = verifier::VerifyOptions {
+            cpp_std: Some(opts.cpp_std.clone()),
+            inputs: input_cases,
+            fuzz_bounds,
+            sanitizers,
+        };
+        let rep = verifier::verify_equivalence_with_options(
+            &source,
+            from_lang,
+            &res.code,
+            to_lang,
+            &vopts,
+        );
+        print_verify_details(&rep);
         if rep.success {
-            println!(
-                "[verify] PASS (orig={}ms, {}={}ms)",
-                rep.orig_compile_ms,
-                to_lang.display_name(),
-                rep.target_compile_ms
-            );
+            if has_out_file {
+                println!(
+                    "[verify] PASS (orig={}ms, {}={}ms)",
+                    rep.orig_compile_ms,
+                    to_lang.display_name(),
+                    rep.target_compile_ms
+                );
+            } else {
+                eprintln!(
+                    "[verify] PASS (orig={}ms, {}={}ms)",
+                    rep.orig_compile_ms,
+                    to_lang.display_name(),
+                    rep.target_compile_ms
+                );
+            }
         } else {
             eprintln!("[verify] FAIL:\n{}", rep.error.unwrap_or_default());
             return 1;
@@ -182,12 +313,15 @@ fn cmd_transpile(args: &[String]) -> i32 {
 }
 
 fn cmd_verify(args: &[String]) -> i32 {
-    let mut new_args = args.to_vec();
-    new_args.push("--verify".to_string());
-    // Write to a temporary discard path or just verify via transpile
     let mut input: Option<PathBuf> = None;
     let mut from: Option<Language> = None;
     let mut to: Option<Language> = None;
+    let mut cpp_std_override: Option<String> = None;
+    let mut naming_override: Option<NamingStyle> = None;
+    let mut config_path: Option<PathBuf> = None;
+    let mut inputs_file: Option<PathBuf> = None;
+    let mut fuzz_bounds = false;
+    let mut sanitizers = false;
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
@@ -199,6 +333,22 @@ fn cmd_verify(args: &[String]) -> i32 {
                 i += 1;
                 to = args.get(i).and_then(|s| Language::from_str_name(s));
             }
+            "--cpp-std" => {
+                i += 1;
+                cpp_std_override = args.get(i).cloned();
+            }
+            "--idiomatic-names" => naming_override = Some(NamingStyle::Idiomatic),
+            "--preserve-names" => naming_override = Some(NamingStyle::Preserve),
+            "--config" => {
+                i += 1;
+                config_path = args.get(i).map(PathBuf::from);
+            }
+            "--inputs" => {
+                i += 1;
+                inputs_file = args.get(i).map(PathBuf::from);
+            }
+            "--fuzz-bounds" => fuzz_bounds = true,
+            "--sanitizers" => sanitizers = true,
             p if !p.starts_with('-') => input = Some(PathBuf::from(p)),
             _ => {}
         }
@@ -212,6 +362,21 @@ fn cmd_verify(args: &[String]) -> i32 {
             return 1;
         }
     };
+    let cfg = match resolve_effective_config(config_path.as_deref(), Some(&input_path)) {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("Config error: {}", e);
+            return 1;
+        }
+    };
+    let mut opts = TranspileOptions::from(&cfg);
+    if let Some(s) = cpp_std_override {
+        opts.cpp_std = s;
+    }
+    if let Some(n) = naming_override {
+        opts.naming_style = n;
+    }
+
     let from_lang = match from.or_else(|| infer_lang(&input_path)) {
         Some(l) => l,
         None => {
@@ -228,14 +393,37 @@ fn cmd_verify(args: &[String]) -> i32 {
             return 1;
         }
     };
-    let res = match transpile(&source, from_lang, to_lang) {
+    let res = match transpile_with_config(&source, from_lang, to_lang, &opts) {
         Ok(r) => r,
         Err(e) => {
             eprintln!("Transpilation error: {}", e);
             return 1;
         }
     };
-    let rep = verifier::verify_equivalence(&source, from_lang, &res.code, to_lang);
+    let input_cases = match inputs_file {
+        Some(ref p) => match load_input_cases(p) {
+            Ok(c) => c,
+            Err(e) => {
+                eprintln!("{}", e);
+                return 1;
+            }
+        },
+        None => Vec::new(),
+    };
+    let vopts = verifier::VerifyOptions {
+        cpp_std: Some(opts.cpp_std.clone()),
+        inputs: input_cases,
+        fuzz_bounds,
+        sanitizers,
+    };
+    let rep = verifier::verify_equivalence_with_options(
+        &source,
+        from_lang,
+        &res.code,
+        to_lang,
+        &vopts,
+    );
+    print_verify_details(&rep);
     if rep.success {
         println!(
             "PASS {:?} ({} -> {}): transpile={}us, compile={}ms/{}ms",
@@ -255,13 +443,15 @@ fn cmd_verify(args: &[String]) -> i32 {
 
 fn cmd_batch(args: &[String]) -> i32 {
     if args.len() < 2 {
-        eprintln!("Usage: oxide-bridge batch <input_dir> <output_dir> [--to cpp|rust] [--cpp-std c++17|c++20|c++23] [--verify]");
+        eprintln!("Usage: oxide-bridge batch <input_dir> <output_dir> [--to cpp|rust] [--cpp-std c++17|c++20|c++23] [--idiomatic-names] [--config <path>] [--verify]");
         return 1;
     }
     let in_dir = PathBuf::from(&args[0]);
     let out_dir = PathBuf::from(&args[1]);
     let mut to_override: Option<Language> = None;
-    let mut cpp_std = String::from("c++20");
+    let mut cpp_std_override: Option<String> = None;
+    let mut naming_override: Option<NamingStyle> = None;
+    let mut config_path: Option<PathBuf> = None;
     let mut verify = false;
 
     let mut i = 2;
@@ -274,8 +464,14 @@ fn cmd_batch(args: &[String]) -> i32 {
             "--cpp-std" => {
                 i += 1;
                 if let Some(s) = args.get(i) {
-                    cpp_std = s.clone();
+                    cpp_std_override = Some(s.clone());
                 }
+            }
+            "--idiomatic-names" => naming_override = Some(NamingStyle::Idiomatic),
+            "--preserve-names" => naming_override = Some(NamingStyle::Preserve),
+            "--config" => {
+                i += 1;
+                config_path = args.get(i).map(PathBuf::from);
             }
             "--verify" => verify = true,
             flag => {
@@ -286,6 +482,22 @@ fn cmd_batch(args: &[String]) -> i32 {
         i += 1;
     }
 
+    let cfg = match resolve_effective_config(config_path.as_deref(), Some(&in_dir)) {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("Config error: {}", e);
+            return 1;
+        }
+    };
+    let mut opts = TranspileOptions::from(&cfg);
+    if let Some(s) = cpp_std_override {
+        opts.cpp_std = s;
+    }
+    if let Some(n) = naming_override {
+        opts.naming_style = n;
+    }
+    let cpp_std = opts.cpp_std.clone();
+
     if let Err(e) = fs::create_dir_all(&out_dir) {
         eprintln!("Failed to create output dir {:?}: {}", out_dir, e);
         return 1;
@@ -293,13 +505,13 @@ fn cmd_batch(args: &[String]) -> i32 {
 
     if to_override != Some(Language::Cpp) && oxide_bridge::project::is_multifile_cpp_dir(&in_dir) {
         let mut cpp_files = Vec::new();
-        oxide_bridge::project::collect_project_dir_files(&in_dir, &in_dir, &mut cpp_files);
+        oxide_bridge::project::collect_project_dir_files_with_ignores(&in_dir, &in_dir, &cfg.ignore_dirs, &mut cpp_files);
         let project_name = in_dir
             .file_name()
             .and_then(|s| s.to_str())
             .filter(|s| !s.is_empty())
             .unwrap_or("oxide_project");
-        let res = match oxide_bridge::project::transpile_cpp_project(project_name, &cpp_files) {
+        let res = match oxide_bridge::project::transpile_cpp_project_with_options(project_name, &cpp_files, &opts) {
             Ok(r) => r,
             Err(e) => {
                 eprintln!("FAIL project {:?}: {}", in_dir, e);
@@ -351,17 +563,16 @@ fn cmd_batch(args: &[String]) -> i32 {
 
     if to_override != Some(Language::Rust) && oxide_bridge::project::is_multifile_rust_dir(&in_dir) {
         let mut rs_files = Vec::new();
-        oxide_bridge::project::collect_rust_project_dir_files(&in_dir, &in_dir, &mut rs_files);
+        oxide_bridge::project::collect_rust_project_dir_files_with_ignores(&in_dir, &in_dir, &cfg.ignore_dirs, &mut rs_files);
         let project_name = in_dir
             .file_name()
             .and_then(|s| s.to_str())
             .filter(|s| !s.is_empty())
             .unwrap_or("oxide_project");
-        let res = match oxide_bridge::project::transpile_rust_project(
+        let res = match oxide_bridge::project::transpile_rust_project_with_options(
             project_name,
             &rs_files,
-            &cpp_std,
-            true,
+            &opts,
         ) {
             Ok(r) => r,
             Err(e) => {
@@ -441,7 +652,7 @@ fn cmd_batch(args: &[String]) -> i32 {
                 continue;
             }
         };
-        let res = match transpile(&source, from_lang, to_lang) {
+        let res = match transpile_with_config(&source, from_lang, to_lang, &opts) {
             Ok(r) => r,
             Err(e) => {
                 eprintln!("FAIL {:?}: {}", path, e);
@@ -691,6 +902,113 @@ fn cmd_watch(args: &[String]) -> i32 {
     }
 }
 
+fn cmd_ffi(args: &[String]) -> i32 {
+    let mut input: Option<String> = None;
+    let mut output: Option<PathBuf> = None;
+    let mut to: Option<String> = None;
+    let mut lib_name: Option<String> = None;
+    let mut guard: Option<String> = None;
+
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "-o" | "--output" => {
+                i += 1;
+                if i >= args.len() {
+                    eprintln!("Missing path after -o");
+                    return 1;
+                }
+                output = Some(PathBuf::from(&args[i]));
+            }
+            "--to" => {
+                i += 1;
+                to = args.get(i).cloned();
+            }
+            "--lib" => {
+                i += 1;
+                lib_name = args.get(i).cloned();
+            }
+            "--guard" => {
+                i += 1;
+                guard = args.get(i).cloned();
+            }
+            "-" => input = Some("-".to_string()),
+            flag if flag.starts_with('-') => {
+                eprintln!("Unknown flag '{}'", flag);
+                return 1;
+            }
+            path => input = Some(path.to_string()),
+        }
+        i += 1;
+    }
+
+    let Some(in_str) = input else {
+        eprintln!("Usage: oxide-bridge ffi <input> [-o <output>] [--to rust|c|h] [--lib <name>] [--guard <GUARD>]");
+        return 1;
+    };
+
+    let source = if in_str == "-" {
+        let mut buf = String::new();
+        if let Err(e) = std::io::Read::read_to_string(&mut std::io::stdin(), &mut buf) {
+            eprintln!("Failed to read stdin: {}", e);
+            return 1;
+        }
+        buf
+    } else {
+        match fs::read_to_string(&in_str) {
+            Ok(s) => s,
+            Err(e) => {
+                eprintln!("Failed to read {}: {}", in_str, e);
+                return 1;
+            }
+        }
+    };
+
+    let target = to
+        .as_deref()
+        .map(|s| s.to_ascii_lowercase())
+        .unwrap_or_else(|| {
+            if in_str.ends_with(".rs") {
+                "h".to_string()
+            } else {
+                "rust".to_string()
+            }
+        });
+
+    let generated = match target.as_str() {
+        "rust" | "rs" => ffi::generate_rust_ffi_from_cpp_header(&source, lib_name.as_deref()),
+        "c" | "h" | "hpp" | "cpp" => ffi::generate_c_header_from_rust(&source, guard.as_deref()),
+        other => {
+            eprintln!("Invalid --to '{}' for ffi (use rust|c|h)", other);
+            return 1;
+        }
+    };
+
+    let code = match generated {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("FFI generation error: {}", e);
+            return 1;
+        }
+    };
+
+    if let Some(out_path) = output {
+        if let Some(parent) = out_path.parent() {
+            if !parent.as_os_str().is_empty() {
+                let _ = fs::create_dir_all(parent);
+            }
+        }
+        if let Err(e) = fs::write(&out_path, &code) {
+            eprintln!("Failed to write {:?}: {}", out_path, e);
+            return 1;
+        }
+        eprintln!("Generated FFI bindings -> {:?}", out_path);
+    } else {
+        print!("{}", code);
+    }
+    0
+}
+
 fn cmd_dump_ir(args: &[String]) -> i32 {
     let mut input: Option<PathBuf> = None;
     let mut from: Option<Language> = None;
@@ -701,6 +1019,7 @@ fn cmd_dump_ir(args: &[String]) -> i32 {
                 i += 1;
                 from = args.get(i).and_then(|s| Language::from_str_name(s));
             }
+            "-" => input = Some(PathBuf::from("-")),
             p if !p.starts_with('-') => input = Some(PathBuf::from(p)),
             _ => {}
         }
@@ -714,18 +1033,28 @@ fn cmd_dump_ir(args: &[String]) -> i32 {
             return 1;
         }
     };
-    let from_lang = match from.or_else(|| infer_lang(&input_path)) {
+    let is_stdin = input_path.as_os_str() == "-";
+    let from_lang = match from.or_else(|| if is_stdin { Some(Language::Cpp) } else { infer_lang(&input_path) }) {
         Some(l) => l,
         None => {
             eprintln!("Cannot infer source language from {:?}", input_path);
             return 1;
         }
     };
-    let source = match fs::read_to_string(&input_path) {
-        Ok(s) => s,
-        Err(e) => {
-            eprintln!("Failed to read {:?}: {}", input_path, e);
+    let source = if is_stdin {
+        let mut buf = String::new();
+        if let Err(e) = std::io::Read::read_to_string(&mut std::io::stdin(), &mut buf) {
+            eprintln!("Failed to read stdin: {}", e);
             return 1;
+        }
+        buf
+    } else {
+        match fs::read_to_string(&input_path) {
+            Ok(s) => s,
+            Err(e) => {
+                eprintln!("Failed to read {:?}: {}", input_path, e);
+                return 1;
+            }
         }
     };
     match dump_ir(&source, from_lang) {

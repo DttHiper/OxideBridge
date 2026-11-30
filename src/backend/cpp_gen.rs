@@ -30,6 +30,11 @@ struct HeaderNeeds {
     bit: bool,
     cctype: bool,
     numeric: bool,
+    thread: bool,
+    mutex: bool,
+    atomic: bool,
+    helper_mutex: bool,
+    helper_test: bool,
     helper_vec_pop: bool,
     helper_map_get: bool,
     helper_fmt_vec: bool,
@@ -166,7 +171,7 @@ pub fn generate_cpp_with_options(
     let mut has_protos = false;
     for item in &program.items {
         if let Item::Function(f) = item {
-            if f.name != "main" {
+            if f.name != "main" && !f.is_test {
                 if !f.template_params.is_empty() {
                     let tps: Vec<String> = f
                         .template_params
@@ -185,8 +190,13 @@ pub fn generate_cpp_with_options(
     }
 
     // Free function definitions
+    let mut test_fns = Vec::new();
     for item in &program.items {
         if let Item::Function(f) = item {
+            if f.is_test {
+                test_fns.push(f);
+                continue;
+            }
             if f.name != "main" && !f.template_params.is_empty() {
                 let tps: Vec<String> = f
                     .template_params
@@ -197,6 +207,31 @@ pub fn generate_cpp_with_options(
             }
             emit_function(&mut out, f, None, syms, 0);
             out.push('\n');
+        }
+    }
+
+    if !test_fns.is_empty() {
+        let has_main = program
+            .items
+            .iter()
+            .any(|it| matches!(it, Item::Function(f) if f.name == "main"));
+        let mut test_names = Vec::new();
+        for tf in &test_fns {
+            let suite = tf.test_suite.as_deref().unwrap_or("OxideTests");
+            let tname = sanitize_cpp_ident(&tf.name);
+            test_names.push(format!("{}_{}", suite, tname));
+            let _ = writeln!(out, "TEST({}, {}) {{", suite, tname);
+            let mut gen = CppGen::new(syms);
+            gen.emit_block_stmts(&mut out, &tf.body, 1, false);
+            let _ = writeln!(out, "}}\n");
+        }
+        if !has_main {
+            let _ = writeln!(out, "#ifndef OXIDE_EXTERNAL_TEST_RUNNER");
+            let _ = writeln!(out, "int main() {{");
+            for tn in &test_names {
+                let _ = writeln!(out, "    oxide_test_{}();", tn);
+            }
+            let _ = writeln!(out, "    return 0;\n}}\n#endif");
         }
     }
 
@@ -276,6 +311,15 @@ fn emit_includes(out: &mut String, needs: &HeaderNeeds) {
     }
     if needs.numeric {
         headers.insert("<numeric>");
+    }
+    if needs.thread {
+        headers.insert("<thread>");
+    }
+    if needs.mutex {
+        headers.insert("<mutex>");
+    }
+    if needs.atomic {
+        headers.insert("<atomic>");
     }
     for h in headers {
         let _ = writeln!(out, "#include {}", h);
@@ -363,6 +407,18 @@ fn emit_helpers(out: &mut String, needs: &HeaderNeeds) {
         let _ = writeln!(
             out,
             "template <typename T>\nstatic inline std::string oxide_fmt_vec(const std::vector<T>& v) {{\n    std::ostringstream oss;\n    oss << \"[\";\n    for (size_t i = 0; i < v.size(); ++i) {{\n        if (i > 0) oss << \", \";\n        if constexpr (std::is_same_v<T, std::string>) {{ oss << '\"' << v[i] << '\"'; }}\n        else {{ oss << v[i]; }}\n    }}\n    oss << \"]\";\n    return oss.str();\n}}\n"
+        );
+    }
+    if needs.helper_mutex {
+        let _ = writeln!(
+            out,
+            "template <typename T>\nstruct OxideMutex {{\n    std::mutex mtx;\n    T val;\n    OxideMutex() = default;\n    explicit OxideMutex(T v) : val(std::move(v)) {{}}\n    struct Guard {{\n        std::unique_lock<std::mutex> lk;\n        T& ref;\n        T& operator*() {{ return ref; }}\n        const T& operator*() const {{ return ref; }}\n        T* operator->() {{ return &ref; }}\n        const T* operator->() const {{ return &ref; }}\n        operator T() const {{ return ref; }}\n        Guard& operator=(const T& v) {{ ref = v; return *this; }}\n        Guard& operator+=(const T& v) {{ ref += v; return *this; }}\n    }};\n    Guard lock() {{ return Guard{{std::unique_lock<std::mutex>(mtx), val}}; }}\n}};\ntemplate <typename T> static inline auto oxide_lock(OxideMutex<T>& m) {{ return m.lock(); }}\ntemplate <typename T> static inline auto oxide_lock(const std::shared_ptr<OxideMutex<T>>& m) {{ return m->lock(); }}\n"
+        );
+    }
+    if needs.helper_test {
+        let _ = writeln!(
+            out,
+            "#ifndef TEST\n#include <stdexcept>\n#define TEST(suite, name) static void oxide_test_##suite##_##name()\n#define EXPECT_EQ(a, b) do {{ if (!((a) == (b))) {{ throw std::runtime_error(\"EXPECT_EQ failed\"); }} }} while (0)\n#define EXPECT_NE(a, b) do {{ if (!((a) != (b))) {{ throw std::runtime_error(\"EXPECT_NE failed\"); }} }} while (0)\n#define EXPECT_TRUE(c) do {{ if (!(c)) {{ throw std::runtime_error(\"EXPECT_TRUE failed\"); }} }} while (0)\n#define ASSERT_EQ(a, b) EXPECT_EQ(a, b)\n#define ASSERT_TRUE(c) EXPECT_TRUE(c)\n#endif\n"
         );
     }
 }
@@ -1517,6 +1573,27 @@ impl<'a> CppGen<'a> {
             Stmt::Throw(e) => {
                 let _ = writeln!(out, "{}throw {};", pad, self.emit_expr(e));
             }
+            Stmt::Assert { cond } => {
+                let _ = writeln!(out, "{}EXPECT_TRUE({});", pad, self.emit_expr(cond));
+            }
+            Stmt::AssertEq { left, right } => {
+                let _ = writeln!(
+                    out,
+                    "{}EXPECT_EQ({}, {});",
+                    pad,
+                    self.emit_expr(left),
+                    self.emit_expr(right)
+                );
+            }
+            Stmt::AssertNe { left, right } => {
+                let _ = writeln!(
+                    out,
+                    "{}EXPECT_NE({}, {});",
+                    pad,
+                    self.emit_expr(left),
+                    self.emit_expr(right)
+                );
+            }
             Stmt::TryCatch { .. }
             | Stmt::IfLetDowncast { .. }
             | Stmt::Block(_)
@@ -2037,6 +2114,60 @@ impl<'a> CppGen<'a> {
                 if resolved_ty == "String" && method == "new" && args.is_empty() {
                     return "std::string()".to_string();
                 }
+                if (resolved_ty == "Arc" || resolved_ty == "std::sync::Arc") && method == "new" && args.len() == 1 {
+                    if let Expr::StaticCall { ty: inner_ty, method: inner_m, args: inner_args } = &args[0] {
+                        if (inner_ty == "Mutex" || inner_ty == "std::sync::Mutex") && inner_m == "new" && inner_args.len() == 1 {
+                            let inner_s = self.emit_expr(&inner_args[0]);
+                            return format!(
+                                "std::make_shared<OxideMutex<std::decay_t<decltype({})>>>({})",
+                                inner_s, inner_s
+                            );
+                        }
+                    }
+                    let arg_s = self.emit_expr(&args[0]);
+                    return format!("std::make_shared<std::decay_t<decltype({})>>({})", arg_s, arg_s);
+                }
+                if (resolved_ty == "Arc" || resolved_ty == "std::sync::Arc") && method == "clone" && args.len() == 1 {
+                    let arg_s = match &args[0] {
+                        Expr::Unary { op: UnaryOp::Ref | UnaryOp::MutRef, operand } => self.emit_expr(operand),
+                        other => self.emit_expr(other),
+                    };
+                    return arg_s;
+                }
+                if (resolved_ty == "Mutex" || resolved_ty == "std::sync::Mutex") && method == "new" && args.len() == 1 {
+                    let arg_s = self.emit_expr(&args[0]);
+                    return format!("OxideMutex<std::decay_t<decltype({})>>({})", arg_s, arg_s);
+                }
+                if matches!(
+                    resolved_ty,
+                    "AtomicBool" | "AtomicI32" | "AtomicI64" | "AtomicU32" | "AtomicU64" | "AtomicUsize" | "AtomicIsize"
+                ) && method == "new" && args.len() == 1
+                {
+                    let cty = match resolved_ty {
+                        "AtomicBool" => "bool",
+                        "AtomicI64" => "int64_t",
+                        "AtomicU32" => "uint32_t",
+                        "AtomicU64" => "uint64_t",
+                        "AtomicUsize" => "size_t",
+                        "AtomicIsize" => "ptrdiff_t",
+                        _ => "int32_t",
+                    };
+                    return format!("std::atomic<{}>({})", cty, self.emit_expr(&args[0]));
+                }
+                if (resolved_ty == "thread" || resolved_ty == "std::thread") && method == "spawn" && args.len() == 1 {
+                    if let Expr::Lambda { params, body, .. } = &args[0] {
+                        let pstr: Vec<String> = params
+                            .iter()
+                            .map(|p| format!("{} {}", cpp_type(&p.ty), sanitize_cpp_ident(&p.name)))
+                            .collect();
+                        let mut body_out = String::new();
+                        let mut inner_gen = CppGen::new(self.syms);
+                        inner_gen.emit_block_stmts(&mut body_out, body, 0, false);
+                        let body_trimmed = body_out.trim();
+                        return format!("std::thread([=]({}) mutable {{ {} }})", pstr.join(", "), body_trimmed);
+                    }
+                    return format!("std::thread({})", self.emit_expr(&args[0]));
+                }
                 if matches!(
                     resolved_ty,
                     "Vec" | "HashMap" | "BTreeMap" | "BTreeSet" | "HashSet" | "VecDeque" | "BinaryHeap"
@@ -2469,6 +2600,44 @@ impl<'a> CppGen<'a> {
         let recv_ty = self.infer_expr_type(receiver);
         let a_strs: Vec<String> = args.iter().map(|a| self.emit_call_arg(a)).collect();
         match method {
+            "join" if a_strs.is_empty() => format!("{}.join()", recv),
+            "lock" if a_strs.is_empty() => format!("oxide_lock({})", recv),
+            "load" if a_strs.len() == 1 && matches!(recv_ty, Some(Type::Atomic(_) | Type::Arc(_))) => {
+                if matches!(recv_ty, Some(Type::Arc(_))) {
+                    format!("{}->load()", recv)
+                } else {
+                    format!("{}.load()", recv)
+                }
+            }
+            "store" if a_strs.len() == 2 && matches!(recv_ty, Some(Type::Atomic(_) | Type::Arc(_))) => {
+                if matches!(recv_ty, Some(Type::Arc(_))) {
+                    format!("{}->store({})", recv, a_strs[0])
+                } else {
+                    format!("{}.store({})", recv, a_strs[0])
+                }
+            }
+            "fetch_add" if a_strs.len() == 2 && matches!(recv_ty, Some(Type::Atomic(_) | Type::Arc(_))) => {
+                if matches!(recv_ty, Some(Type::Arc(_))) {
+                    format!("{}->fetch_add({})", recv, a_strs[0])
+                } else {
+                    format!("{}.fetch_add({})", recv, a_strs[0])
+                }
+            }
+            "fetch_sub" if a_strs.len() == 2 && matches!(recv_ty, Some(Type::Atomic(_) | Type::Arc(_))) => {
+                if matches!(recv_ty, Some(Type::Arc(_))) {
+                    format!("{}->fetch_sub({})", recv, a_strs[0])
+                } else {
+                    format!("{}.fetch_sub({})", recv, a_strs[0])
+                }
+            }
+            "swap" if a_strs.len() == 2 && matches!(recv_ty, Some(Type::Atomic(_) | Type::Arc(_))) => {
+                if matches!(recv_ty, Some(Type::Arc(_))) {
+                    format!("{}->exchange({})", recv, a_strs[0])
+                } else {
+                    format!("{}.exchange({})", recv, a_strs[0])
+                }
+            }
+            "unwrap" if a_strs.is_empty() && (recv.ends_with(".join()") || recv.starts_with("oxide_lock(")) => recv,
             "len" => format!("{}.size()", recv),
             "is_empty" => format!("{}.empty()", recv),
             "push" => {
@@ -2790,13 +2959,16 @@ pub fn cpp_type(ty: &Type) -> String {
             }
         }
         Type::StaticStr => "const char*".to_string(),
+        Type::Arc(inner) => format!("std::shared_ptr<{}>", cpp_type(inner)),
+        Type::MutexOf(inner) => format!("OxideMutex<{}>", cpp_type(inner)),
+        Type::Atomic(inner) => format!("std::atomic<{}>", cpp_type(inner)),
+        Type::Thread => "std::thread".to_string(),
         Type::BoxedByteArray(_)
         | Type::MaybeUninit(_)
         | Type::RValRef(_)
         | Type::Queue(_)
         | Type::Mutex
         | Type::CondVar
-        | Type::Thread
         | Type::SharedPtr(_)
         | Type::MemberFnPtr { .. }
         | Type::Stack(_)
@@ -2851,6 +3023,9 @@ fn scan_program_needs(program: &Program, needs: &mut HeaderNeeds) {
                 if f.name == "main" {
                     needs.iostream = true;
                 }
+                if f.is_test {
+                    needs.helper_test = true;
+                }
                 scan_fn_needs(f, needs);
             }
             Item::TypeAlias { ty, .. } => scan_type_needs(ty, needs),
@@ -2870,6 +3045,20 @@ fn scan_fn_needs(f: &FunctionDef, needs: &mut HeaderNeeds) {
 fn scan_type_needs(ty: &Type, needs: &mut HeaderNeeds) {
     match ty {
         Type::String => needs.string = true,
+        Type::Thread => needs.thread = true,
+        Type::Arc(inner) => {
+            needs.memory = true;
+            scan_type_needs(inner, needs);
+        }
+        Type::MutexOf(inner) => {
+            needs.mutex = true;
+            needs.helper_mutex = true;
+            scan_type_needs(inner, needs);
+        }
+        Type::Atomic(inner) => {
+            needs.atomic = true;
+            scan_type_needs(inner, needs);
+        }
         Type::Vec(inner) => {
             needs.vector = true;
             scan_type_needs(inner, needs);
@@ -3256,6 +3445,15 @@ fn scan_expr_needs(expr: &Expr, needs: &mut HeaderNeeds) {
                 needs.deque = true;
             } else if base_ty == "BinaryHeap" {
                 needs.queue = true;
+            } else if base_ty == "Arc" {
+                needs.memory = true;
+            } else if base_ty == "Mutex" {
+                needs.mutex = true;
+                needs.helper_mutex = true;
+            } else if base_ty == "thread" {
+                needs.thread = true;
+            } else if base_ty.starts_with("Atomic") {
+                needs.atomic = true;
             }
             for a in args {
                 scan_expr_needs(a, needs);

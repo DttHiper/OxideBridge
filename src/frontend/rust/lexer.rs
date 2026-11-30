@@ -94,6 +94,7 @@ pub enum TokenKind {
     LBracket,
     RBracket,
 
+    Attr(String),
     Eof,
 }
 
@@ -171,27 +172,46 @@ pub fn tokenize(source: &str) -> Result<Vec<Token>, TranspileError> {
 
         // Attributes (#[...] or #![...])
         if ch == '#' && i + 1 < len && (bytes[i + 1] == b'[' || bytes[i + 1] == b'!') {
+            let attr_span = Span::new(line, col);
             i += 1;
             col += 1;
-            if i < len && bytes[i] == b'!' {
+            let is_inner = if i < len && bytes[i] == b'!' {
                 i += 1;
                 col += 1;
-            }
+                true
+            } else {
+                false
+            };
             if i < len && bytes[i] == b'[' {
                 let mut depth = 1usize;
                 i += 1;
                 col += 1;
+                let inner_start = i;
+                let mut inner_end = i;
                 while i < len && depth > 0 {
                     if bytes[i] == b'[' {
                         depth += 1;
                     } else if bytes[i] == b']' {
                         depth -= 1;
+                        if depth == 0 {
+                            inner_end = i;
+                        }
                     } else if bytes[i] == b'\n' {
                         line += 1;
                         col = 0;
                     }
                     i += 1;
                     col += 1;
+                }
+                if !is_inner && inner_end > inner_start {
+                    let inner = source[inner_start..inner_end].trim();
+                    let compact: String = inner.chars().filter(|c| !c.is_whitespace()).collect();
+                    if matches!(compact.as_str(), "test" | "cfg(test)" | "repr(C)" | "no_mangle") {
+                        tokens.push(Token {
+                            kind: TokenKind::Attr(compact),
+                            span: attr_span,
+                        });
+                    }
                 }
             }
             continue;

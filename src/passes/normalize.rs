@@ -208,6 +208,11 @@ fn normalize_stmt(stmt: &mut Stmt, self_target: Option<&str>, syms: &SymbolTable
             normalize_expr(iterable, self_target, syms);
             normalize_stmts(body, self_target, syms);
         }
+        Stmt::Assert { cond } => normalize_expr(cond, self_target, syms),
+        Stmt::AssertEq { left, right } | Stmt::AssertNe { left, right } => {
+            normalize_expr(left, self_target, syms);
+            normalize_expr(right, self_target, syms);
+        }
         Stmt::LockGuard { .. }
         | Stmt::VaListInit(_)
         | Stmt::Return(None)

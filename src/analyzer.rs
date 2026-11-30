@@ -2,6 +2,16 @@ use crate::diagnostics::Language;
 use crate::project::ProjectFile;
 
 #[derive(Debug, Clone)]
+pub struct QuickFix {
+    pub rule_id: String,
+    pub line: usize,
+    pub message_en: String,
+    pub message_tr: String,
+    pub original_snippet: String,
+    pub suggested_fix: String,
+}
+
+#[derive(Debug, Clone)]
 pub struct QualityReport {
     pub score: u8,
     pub grade: &'static str,
@@ -13,6 +23,7 @@ pub struct QualityReport {
     pub modern_constructs: usize,
     pub summary: String,
     pub warnings: Vec<String>,
+    pub quick_fixes: Vec<QuickFix>,
 }
 
 fn score_to_grade(score: u8) -> &'static str {
@@ -37,6 +48,7 @@ pub fn analyze_code(code: &str, lang: Language, strict_safe: bool) -> QualityRep
     let mut raw_allocs = 0usize;
     let mut modern_constructs = 0usize;
     let mut warnings = Vec::new();
+    let mut quick_fixes = Vec::new();
 
     match lang {
         Language::Rust => {
@@ -52,6 +64,28 @@ pub fn analyze_code(code: &str, lang: Language, strict_safe: bool) -> QualityRep
                     if strict_safe || warnings.len() < 8 {
                         warnings.push(format!("line {}: unsafe block/function", lno));
                     }
+                    if trimmed.contains(".add(") || trimmed.contains(".offset(") {
+                        quick_fixes.push(QuickFix {
+                            rule_id: "raw-ptr-loop".to_string(),
+                            line: lno,
+                            message_en: "Replace raw pointer arithmetic with safe slice indexing or iterators".to_string(),
+                            message_tr: "Ham işaretçi aritmetiğini güvenli dilim (slice) veya yineleyici (iterator) ile değiştirin".to_string(),
+                            original_snippet: trimmed.to_string(),
+                            suggested_fix: format!("// Safe slice/iterator alternative recommended: {}", trimmed.replace("unsafe {", "{ /* safe slice */")),
+                        });
+                    } else if let Some(pos) = trimmed.find("unsafe {") {
+                        if let Some(end) = trimmed[pos..].rfind('}') {
+                            let inner = trimmed[pos + 8..pos + end].trim();
+                            quick_fixes.push(QuickFix {
+                                rule_id: "unsafe-block".to_string(),
+                                line: lno,
+                                message_en: "Review and remove unnecessary `unsafe` block using safe Rust".to_string(),
+                                message_tr: "Gereksiz `unsafe` bloğunu güvenli Rust ile değiştirin".to_string(),
+                                original_snippet: trimmed[pos..=pos + end].to_string(),
+                                suggested_fix: format!("{{ {} }}", inner),
+                            });
+                        }
+                    }
                 }
                 let p_cnt = count_occurrences(trimmed, "*mut ") + count_occurrences(trimmed, "*const ");
                 if p_cnt > 0 {
@@ -60,7 +94,37 @@ pub fn analyze_code(code: &str, lang: Language, strict_safe: bool) -> QualityRep
                         warnings.push(format!("line {}: raw pointer (*mut/*const)", lno));
                     }
                 }
-                clone_calls += count_occurrences(trimmed, ".clone()");
+                let c_cnt = count_occurrences(trimmed, ".clone()");
+                clone_calls += c_cnt;
+                if c_cnt > 0 {
+                    if trimmed.contains(".to_string().clone()") {
+                        quick_fixes.push(QuickFix {
+                            rule_id: "redundant-clone".to_string(),
+                            line: lno,
+                            message_en: "Remove redundant `.clone()` after `.to_string()`".to_string(),
+                            message_tr: "`.to_string()` sonrasındaki gereksiz `.clone()` çağrısını kaldırın".to_string(),
+                            original_snippet: ".to_string().clone()".to_string(),
+                            suggested_fix: ".to_string()".to_string(),
+                        });
+                    } else if let Some(pos) = trimmed.find(".clone()") {
+                        let before = &trimmed[..pos];
+                        let ident_start = before
+                            .rfind(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+                            .map(|i| i + 1)
+                            .unwrap_or(0);
+                        let ident = &before[ident_start..];
+                        if !ident.is_empty() {
+                            quick_fixes.push(QuickFix {
+                                rule_id: "redundant-clone".to_string(),
+                                line: lno,
+                                message_en: format!("Avoid `.clone()` on `{}` by borrowing or moving directly", ident),
+                                message_tr: format!("`{}` üzerinde `.clone()` yerine doğrudan ödünç alma veya taşıma kullanın", ident),
+                                original_snippet: format!("{}.clone()", ident),
+                                suggested_fix: ident.to_string(),
+                            });
+                        }
+                    }
+                }
                 if trimmed.contains("Vec::")
                     || trimmed.contains("Option<")
                     || trimmed.contains("Result<")
@@ -99,6 +163,7 @@ pub fn analyze_code(code: &str, lang: Language, strict_safe: bool) -> QualityRep
                 modern_constructs,
                 summary,
                 warnings,
+                quick_fixes,
             }
         }
         Language::Cpp => {
@@ -115,6 +180,21 @@ pub fn analyze_code(code: &str, lang: Language, strict_safe: bool) -> QualityRep
                     raw_allocs += alloc_cnt;
                     if warnings.len() < 8 {
                         warnings.push(format!("line {}: manual heap allocation (new/malloc)", lno));
+                    }
+                    if let Some(pos) = trimmed.find(" new ") {
+                        let after = trimmed[pos + 5..].trim_end_matches(';').trim();
+                        if let Some(paren) = after.find('(') {
+                            let ty_name = after[..paren].trim();
+                            let args = &after[paren..];
+                            quick_fixes.push(QuickFix {
+                                rule_id: "raw-alloc".to_string(),
+                                line: lno,
+                                message_en: format!("Prefer `std::make_unique<{}>` over raw `new`", ty_name),
+                                message_tr: format!("Ham `new` yerine `std::make_unique<{}>` kullanın", ty_name),
+                                original_snippet: format!("new {}", after),
+                                suggested_fix: format!("std::make_unique<{}>{}", ty_name, args),
+                            });
+                        }
                     }
                 }
                 if trimmed.contains("reinterpret_cast") || trimmed.contains("void*") {
@@ -157,9 +237,36 @@ pub fn analyze_code(code: &str, lang: Language, strict_safe: bool) -> QualityRep
                 modern_constructs,
                 summary,
                 warnings,
+                quick_fixes,
             }
         }
     }
+}
+
+/// Applies a single `QuickFix` on the given 1-based line number.
+pub fn apply_quick_fix(
+    code: &str,
+    line: usize,
+    original_snippet: &str,
+    suggested_fix: &str,
+) -> Result<String, String> {
+    if line == 0 {
+        return Err("Line number must be >= 1".to_string());
+    }
+    let mut lines: Vec<String> = code.lines().map(str::to_string).collect();
+    if line > lines.len() {
+        return Err(format!("Line {} out of range (total {})", line, lines.len()));
+    }
+    let idx = line - 1;
+    if !lines[idx].contains(original_snippet) {
+        return Err(format!("Snippet not found on line {}", line));
+    }
+    lines[idx] = lines[idx].replacen(original_snippet, suggested_fix, 1);
+    let mut out = lines.join("\n");
+    if code.ends_with('\n') {
+        out.push('\n');
+    }
+    Ok(out)
 }
 
 /// Computes an aggregate Safety/Modernity report across all output files of a multi-file project.

@@ -496,6 +496,8 @@ fn generate_rust_with_options(
                         mname
                     );
                     let _ = writeln!(out, "}}\n");
+                } else if f.is_test {
+                    // Emitted in #[cfg(test)] mod tests below
                 } else {
                     emit_function_with_opts(
                         &mut out,
@@ -515,6 +517,37 @@ fn generate_rust_with_options(
                 }
             }
         }
+    }
+
+    let test_fns: Vec<&FunctionDef> = program
+        .items
+        .iter()
+        .filter_map(|it| match it {
+            Item::Function(f) if f.is_test => Some(f),
+            _ => None,
+        })
+        .collect();
+    if !test_fns.is_empty() {
+        let _ = writeln!(out, "#[cfg(test)]\nmod tests {{\n    use super::*;\n");
+        for tf in test_fns {
+            let _ = writeln!(out, "    #[test]");
+            emit_function_with_opts(
+                &mut out,
+                tf,
+                None,
+                syms,
+                &poly_roots,
+                &variadic_fns,
+                &global_vars,
+                false,
+                1,
+                false,
+                false,
+                opts.shared_globals,
+            );
+            out.push('\n');
+        }
+        let _ = writeln!(out, "}}");
     }
 
     out
@@ -792,6 +825,7 @@ fn emit_function_with_opts(
 
 #[derive(Debug, Clone)]
 struct SyncContext {
+    has_mutex: bool,
     shared_vars: Vec<(String, Type, Option<Expr>)>,
     shared_names: HashSet<String>,
     condvar_names: HashSet<String>,
@@ -822,20 +856,25 @@ fn analyze_sync_function(body: &[Stmt]) -> Option<SyncContext> {
         }
     }
 
-    if !has_mutex || !has_thread {
+    if !has_thread {
         return None;
     }
 
     let mut shared_vars = Vec::new();
     let mut shared_names = HashSet::new();
     for (name, ty, init) in decls {
-        if thread_refs.contains(&name) {
+        if thread_refs.contains(&name) && (has_mutex || matches!(ty, Type::Atomic(_))) {
             shared_names.insert(name.clone());
             shared_vars.push((name, ty, init));
         }
     }
 
+    if !has_mutex && shared_vars.is_empty() {
+        return None;
+    }
+
     Some(SyncContext {
+        has_mutex,
         shared_vars,
         shared_names,
         condvar_names,
@@ -1000,6 +1039,65 @@ impl<'a> RustGen<'a> {
 
     fn emit_synced_body(&mut self, out: &mut String, body: &[Stmt], ctx: &SyncContext, indent: usize) {
         let pad = "    ".repeat(indent);
+        if !ctx.has_mutex {
+            for (name, ty, init) in &ctx.shared_vars {
+                self.var_types.insert(name.clone(), ty.clone());
+                if let Type::Atomic(inner) = ty {
+                    let aty = atomic_rust_type(inner);
+                    let init_str = init
+                        .as_ref()
+                        .map(|e| self.emit_expr(e))
+                        .unwrap_or_else(|| {
+                            if **inner == Type::Bool {
+                                "false".to_string()
+                            } else {
+                                "0".to_string()
+                            }
+                        });
+                    let _ = writeln!(
+                        out,
+                        "{}let {} = std::sync::Arc::new({}::new({}));",
+                        pad,
+                        sanitize_rust_ident(name),
+                        aty,
+                        init_str
+                    );
+                }
+            }
+            let len = body.len();
+            for (idx, st) in body.iter().enumerate() {
+                if idx + 1 == len {
+                    if let Stmt::Return(Some(Expr::IntLit(0))) = st {
+                        continue;
+                    }
+                }
+                if let Stmt::VarDecl { name, ty, init, .. } = st {
+                    if ctx.shared_names.contains(name) {
+                        continue;
+                    }
+                    if *ty == Type::Thread {
+                        if let Some(Expr::Lambda { body: lbody, .. }) = init {
+                            let _ = writeln!(out, "{}let {} = {{", pad, sanitize_rust_ident(name));
+                            for (sname, _, _) in &ctx.shared_vars {
+                                let rs = sanitize_rust_ident(sname);
+                                let _ = writeln!(out, "{}    let {} = std::sync::Arc::clone(&{});", pad, rs, rs);
+                            }
+                            let _ = writeln!(out, "{}    std::thread::spawn(move || {{", pad);
+                            for ls in lbody {
+                                self.emit_stmt(out, ls, indent + 2);
+                            }
+                            let _ = writeln!(out, "{}    }})", pad);
+                            let _ = writeln!(out, "{}}};", pad);
+                            self.var_types.insert(name.clone(), Type::Thread);
+                            continue;
+                        }
+                    }
+                }
+                self.emit_stmt(out, st, indent);
+            }
+            return;
+        }
+
         self.sync_shared = ctx.shared_names.clone();
         self.sync_condvars = ctx.condvar_names.clone();
         for (name, ty, _) in &ctx.shared_vars {
@@ -1426,6 +1524,41 @@ impl<'a> RustGen<'a> {
                     return;
                 }
 
+                if let Type::Atomic(inner) = ty {
+                    let aty = atomic_rust_type(inner);
+                    let init_str = init
+                        .as_ref()
+                        .map(|e| self.emit_expr(e))
+                        .unwrap_or_else(|| {
+                            if **inner == Type::Bool {
+                                "false".to_string()
+                            } else {
+                                "0".to_string()
+                            }
+                        });
+                    let _ = writeln!(
+                        out,
+                        "{}let {}: {} = {}::new({});",
+                        pad, rname, aty, aty, init_str
+                    );
+                    return;
+                }
+
+                if *ty == Type::Thread {
+                    if let Some(Expr::Lambda { body: lbody, .. }) = init {
+                        let _ = writeln!(
+                            out,
+                            "{}let {} = std::thread::spawn(move || {{",
+                            pad, rname
+                        );
+                        for ls in lbody {
+                            self.emit_stmt(out, ls, indent + 1);
+                        }
+                        let _ = writeln!(out, "{}}});", pad);
+                        return;
+                    }
+                }
+
                 // `std::ostringstream` / `std::stringstream` -> `let mut oss = String::new();`
                 if *ty == Type::StringStream {
                     let _ = writeln!(out, "{}let mut {}: String = String::new();", pad, rname);
@@ -1594,6 +1727,28 @@ impl<'a> RustGen<'a> {
             }
             Stmt::Assign { target, op, value } => {
                 // `std::variant` reassignment: `v = expr;` -> `v = Box::new(expr);`
+                if let Expr::Ident(n) = target {
+                    if matches!(self.var_types.get(n), Some(Type::Atomic(_))) {
+                        let rname = sanitize_rust_ident(n);
+                        let val_s = self.emit_expr(value);
+                        match op {
+                            AssignOp::Assign => {
+                                let _ = writeln!(out, "{}{}.store({}, std::sync::atomic::Ordering::SeqCst);", pad, rname, val_s);
+                                return;
+                            }
+                            AssignOp::AddAssign => {
+                                let _ = writeln!(out, "{}{}.fetch_add({}, std::sync::atomic::Ordering::SeqCst);", pad, rname, val_s);
+                                return;
+                            }
+                            AssignOp::SubAssign => {
+                                let _ = writeln!(out, "{}{}.fetch_sub({}, std::sync::atomic::Ordering::SeqCst);", pad, rname, val_s);
+                                return;
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+
                 if *op == AssignOp::Assign {
                     if let Expr::Ident(id) = target {
                         if matches!(self.var_types.get(id), Some(Type::Variant(_))) {
@@ -1858,6 +2013,19 @@ impl<'a> RustGen<'a> {
                 }
 
                 if let Expr::IncDec { target, is_inc, .. } = e {
+                    if let Expr::Ident(n) = target.as_ref() {
+                        if matches!(self.var_types.get(n), Some(Type::Atomic(_))) {
+                            let meth = if *is_inc { "fetch_add" } else { "fetch_sub" };
+                            let _ = writeln!(
+                                out,
+                                "{}{}.{}(1, std::sync::atomic::Ordering::SeqCst);",
+                                pad,
+                                sanitize_rust_ident(n),
+                                meth
+                            );
+                            return;
+                        }
+                    }
                     if let Expr::StaticFieldRef { ty, field } = target.as_ref() {
                         let sid = static_field_ident(ty, field);
                         let meth = if *is_inc { "fetch_add" } else { "fetch_sub" };
@@ -1904,12 +2072,25 @@ impl<'a> RustGen<'a> {
             }
             Stmt::Return(Some(e)) => {
                 let ret_ty = self.current_return_type.clone();
-                let _ = writeln!(
-                    out,
-                    "{}return {};",
-                    pad,
-                    self.emit_expr_with_expected(e, &ret_ty)
-                );
+                if self.current_fn == "main" {
+                    if matches!(e, Expr::IntLit(0)) {
+                        let _ = writeln!(out, "{}return;", pad);
+                    } else {
+                        let _ = writeln!(
+                            out,
+                            "{}std::process::exit(({}) as i32);",
+                            pad,
+                            self.emit_expr(e)
+                        );
+                    }
+                } else {
+                    let _ = writeln!(
+                        out,
+                        "{}return {};",
+                        pad,
+                        self.emit_expr_with_expected(e, &ret_ty)
+                    );
+                }
             }
             Stmt::Break => {
                 let _ = writeln!(out, "{}break;", pad);
@@ -2244,6 +2425,27 @@ impl<'a> RustGen<'a> {
                     }
                 }
             }
+            Stmt::Assert { cond } => {
+                let _ = writeln!(out, "{}assert!({});", pad, self.emit_expr(cond));
+            }
+            Stmt::AssertEq { left, right } => {
+                let _ = writeln!(
+                    out,
+                    "{}assert_eq!({}, {});",
+                    pad,
+                    self.emit_expr(left),
+                    self.emit_expr(right)
+                );
+            }
+            Stmt::AssertNe { left, right } => {
+                let _ = writeln!(
+                    out,
+                    "{}assert_ne!({}, {});",
+                    pad,
+                    self.emit_expr(left),
+                    self.emit_expr(right)
+                );
+            }
             Stmt::IfLet { .. } | Stmt::ForEnumerate { .. } | Stmt::ForRangeRev { .. } => {}
         }
     }
@@ -2339,9 +2541,11 @@ impl<'a> RustGen<'a> {
             fields.iter().map(|(n, _, _)| n.clone()).collect(),
         );
         let prev_ret = std::mem::replace(&mut self.current_return_type, return_type.clone());
+        let prev_fn = std::mem::replace(&mut self.current_fn, struct_name.clone());
         for s in body {
             self.emit_stmt(out, s, indent + 2);
         }
+        self.current_fn = prev_fn;
         self.lambda_self_name = prev_lself;
         self.lambda_fields = prev_lfields;
         self.current_return_type = prev_ret;
@@ -2857,6 +3061,13 @@ impl<'a> RustGen<'a> {
                 }
             }
             Expr::Binary { op, left, right } => {
+                if *op == BinOp::Shr && matches!(left.as_ref(), Expr::Ident(n) if n == "cin") {
+                    let target_s = self.emit_expr(right);
+                    return format!(
+                        "{{ let mut __tok = String::new(); for __b in std::io::Read::bytes(std::io::stdin()).flatten() {{ if (__b as char).is_ascii_whitespace() {{ if !__tok.is_empty() {{ break; }} }} else {{ __tok.push(__b as char); }} }} if let Ok(__v) = __tok.trim().parse() {{ {} = __v; true }} else {{ false }} }}",
+                        target_s
+                    );
+                }
                 if *op == BinOp::Add && (self.is_string_like_expr(left) || self.is_string_like_expr(right)) {
                     return format!(
                         "format!(\"{{}}{{}}\", {}, {})",
@@ -3090,6 +3301,25 @@ impl<'a> RustGen<'a> {
                     return format!("{}({})", sanitize_rust_ident(method), a_strs.join(", "));
                 }
                 let sig_opt = self.syms.methods.get(&(ty.clone(), method.clone()));
+                if method == "new" && sig_opt.is_none() {
+                    if let Some(sdef) = self.syms.structs.get(ty) {
+                        if sdef.fields.len() == args.len() {
+                            let pairs: Vec<String> = sdef
+                                .fields
+                                .iter()
+                                .zip(args.iter())
+                                .map(|(f, a)| {
+                                    format!(
+                                        "{}: {}",
+                                        sanitize_rust_ident(&f.name),
+                                        self.emit_expr_with_expected(a, &f.ty)
+                                    )
+                                })
+                                .collect();
+                            return format!("{} {{ {} }}", sanitize_rust_ident(ty), pairs.join(", "));
+                        }
+                    }
+                }
                 let param_tys = sig_opt.map(|s| s.params.as_slice()).unwrap_or(&[]);
                 let mut a_strs = Vec::with_capacity(args.len());
                 for (i, a) in args.iter().enumerate() {
@@ -3576,6 +3806,24 @@ impl<'a> RustGen<'a> {
         if matches!(recv_ty, Some(Type::Thread)) && method == "join" {
             return format!("{}.join().unwrap()", recv);
         }
+        if matches!(recv_ty, Some(Type::Atomic(_))) {
+            match method {
+                "load" => return format!("{}.load(std::sync::atomic::Ordering::SeqCst)", recv),
+                "store" if a_strs.len() == 1 => {
+                    return format!("{}.store({}, std::sync::atomic::Ordering::SeqCst)", recv, a_strs[0]);
+                }
+                "fetch_add" if a_strs.len() == 1 => {
+                    return format!("{}.fetch_add({}, std::sync::atomic::Ordering::SeqCst)", recv, a_strs[0]);
+                }
+                "fetch_sub" if a_strs.len() == 1 => {
+                    return format!("{}.fetch_sub({}, std::sync::atomic::Ordering::SeqCst)", recv, a_strs[0]);
+                }
+                "exchange" | "swap" if a_strs.len() == 1 => {
+                    return format!("{}.swap({}, std::sync::atomic::Ordering::SeqCst)", recv, a_strs[0]);
+                }
+                _ => {}
+            }
+        }
 
         match method {
             "what" if a_strs.is_empty() => recv,
@@ -3607,6 +3855,18 @@ impl<'a> RustGen<'a> {
             }
             _ => format!("{}.{}({})", recv, sanitize_rust_ident(method), a_strs.join(", ")),
         }
+    }
+}
+
+fn atomic_rust_type(inner: &Type) -> &'static str {
+    match inner {
+        Type::Bool => "std::sync::atomic::AtomicBool",
+        Type::I64 => "std::sync::atomic::AtomicI64",
+        Type::U32 => "std::sync::atomic::AtomicU32",
+        Type::U64 => "std::sync::atomic::AtomicU64",
+        Type::USize => "std::sync::atomic::AtomicUsize",
+        Type::ISize => "std::sync::atomic::AtomicIsize",
+        _ => "std::sync::atomic::AtomicI32",
     }
 }
 
@@ -3656,6 +3916,15 @@ pub fn rust_type_with_poly(ty: &Type, poly_roots: &HashSet<String>) -> String {
             format!("{}<{}>", sanitize_rust_ident(n), ps.join(", "))
         }
         Type::Mutex => "std::sync::Mutex<()>".to_string(),
+        Type::MutexOf(inner) => format!(
+            "std::sync::Mutex<{}>",
+            rust_type_with_poly(inner, poly_roots)
+        ),
+        Type::Arc(inner) => format!(
+            "std::sync::Arc<{}>",
+            rust_type_with_poly(inner, poly_roots)
+        ),
+        Type::Atomic(inner) => atomic_rust_type(inner).to_string(),
         Type::CondVar => "std::sync::Condvar".to_string(),
         Type::Thread => "std::thread::JoinHandle<()>".to_string(),
         Type::UniquePtr(inner) => format!("Box<{}>", rust_type_with_poly(inner, poly_roots)),

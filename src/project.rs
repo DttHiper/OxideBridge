@@ -12,7 +12,24 @@ use crate::passes::{cpp_lowering, mutability, normalize};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::path::Path;
+#[cfg(not(target_arch = "wasm32"))]
 use std::time::Instant;
+
+#[cfg(not(target_arch = "wasm32"))]
+fn start_timer() -> Instant {
+    Instant::now()
+}
+#[cfg(not(target_arch = "wasm32"))]
+fn elapsed_us(t: Instant) -> u128 {
+    t.elapsed().as_micros()
+}
+
+#[cfg(target_arch = "wasm32")]
+fn start_timer() -> () {}
+#[cfg(target_arch = "wasm32")]
+fn elapsed_us(_t: ()) -> u128 {
+    0
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProjectFile {
@@ -252,6 +269,17 @@ pub fn normalize_project_files(input_files: &[ProjectFile]) -> Vec<ProjectFile> 
 
 /// Recursively collects C/C++ header and source files under `dir` relative to `root`.
 pub fn collect_project_dir_files(root: &Path, dir: &Path, out: &mut Vec<ProjectFile>) {
+    let defaults = ["target".to_string(), ".git".to_string(), "node_modules".to_string(), "build".to_string()];
+    collect_project_dir_files_with_ignores(root, dir, &defaults, out);
+}
+
+/// Recursively collects C/C++ header and source files while skipping `ignore_dirs`.
+pub fn collect_project_dir_files_with_ignores(
+    root: &Path,
+    dir: &Path,
+    ignore_dirs: &[String],
+    out: &mut Vec<ProjectFile>,
+) {
     let Ok(rd) = fs::read_dir(dir) else {
         return;
     };
@@ -259,7 +287,11 @@ pub fn collect_project_dir_files(root: &Path, dir: &Path, out: &mut Vec<ProjectF
     entries.sort();
     for p in entries {
         if p.is_dir() {
-            collect_project_dir_files(root, &p, out);
+            let dname = p.file_name().and_then(|s| s.to_str()).unwrap_or("");
+            if ignore_dirs.iter().any(|ig| ig == dname) {
+                continue;
+            }
+            collect_project_dir_files_with_ignores(root, &p, ignore_dirs, out);
         } else if p.is_file() {
             let ext = p
                 .extension()
@@ -380,7 +412,16 @@ pub fn transpile_cpp_project(
     project_name: &str,
     input_files: &[ProjectFile],
 ) -> Result<ProjectTranspileResult, TranspileError> {
-    let t0 = Instant::now();
+    transpile_cpp_project_with_options(project_name, input_files, &crate::TranspileOptions::default())
+}
+
+/// Transpiles a multi-file C++ project with explicit `TranspileOptions` (naming style, type mappings).
+pub fn transpile_cpp_project_with_options(
+    project_name: &str,
+    input_files: &[ProjectFile],
+    opts: &crate::TranspileOptions,
+) -> Result<ProjectTranspileResult, TranspileError> {
+    let t0 = start_timer();
 
     let files = normalize_project_files(input_files);
     if files.is_empty() {
@@ -433,12 +474,32 @@ pub fn transpile_cpp_project(
 
     for f in &files {
         let macros = collect_transitive_macros(&f.path, &content_map, &adj);
-        let prog = parse_cpp_with_context(&f.content, &macros, known_types.clone())?;
+        let mut prog = parse_cpp_with_context(&f.content, &macros, known_types.clone())?;
+        if !opts.type_mappings.is_empty() {
+            crate::passes::config_pass::apply_type_mappings(&mut prog, &opts.type_mappings);
+        }
         if is_header_ext(&f.path) {
             parsed_headers.push((f.path.clone(), prog));
         } else {
             parsed_sources.push((f.path.clone(), prog));
         }
+    }
+
+    if opts.naming_style == crate::config::NamingStyle::Idiomatic {
+        let mut all_progs: Vec<Program> = parsed_headers
+            .iter()
+            .chain(parsed_sources.iter())
+            .map(|(_, p)| p.clone())
+            .collect();
+        let refs: Vec<&Program> = all_progs.iter().collect();
+        let plan = crate::passes::naming::RenamePlan::from_programs(&refs, Language::Rust);
+        for (_, p) in &mut parsed_headers {
+            plan.apply(p);
+        }
+        for (_, p) in &mut parsed_sources {
+            plan.apply(p);
+        }
+        let _ = &mut all_progs;
     }
 
     // Assign module names to .cpp files
@@ -764,6 +825,8 @@ pub fn transpile_cpp_project(
                 is_static: false,
                 is_inline: false,
                 is_extern: false,
+                is_test: false,
+                test_suite: None,
             })],
         );
     }
@@ -912,7 +975,7 @@ pub fn transpile_cpp_project(
     Ok(ProjectTranspileResult {
         files: out_files,
         analysis,
-        total_us: t0.elapsed().as_micros(),
+        total_us: elapsed_us(t0),
     })
 }
 
@@ -941,6 +1004,17 @@ pub fn detect_project_language(input_files: &[ProjectFile]) -> Option<Language> 
 
 /// Recursively collects `.rs` files (and `Cargo.toml`) under `dir` relative to `root`.
 pub fn collect_rust_project_dir_files(root: &Path, dir: &Path, out: &mut Vec<ProjectFile>) {
+    let defaults = ["target".to_string(), ".git".to_string(), "node_modules".to_string(), "build".to_string()];
+    collect_rust_project_dir_files_with_ignores(root, dir, &defaults, out);
+}
+
+/// Recursively collects `.rs` files while skipping `ignore_dirs`.
+pub fn collect_rust_project_dir_files_with_ignores(
+    root: &Path,
+    dir: &Path,
+    ignore_dirs: &[String],
+    out: &mut Vec<ProjectFile>,
+) {
     let Ok(rd) = fs::read_dir(dir) else {
         return;
     };
@@ -949,10 +1023,10 @@ pub fn collect_rust_project_dir_files(root: &Path, dir: &Path, out: &mut Vec<Pro
     for p in entries {
         if p.is_dir() {
             let dname = p.file_name().and_then(|s| s.to_str()).unwrap_or("");
-            if matches!(dname, "target" | ".git" | "node_modules") {
+            if ignore_dirs.iter().any(|ig| ig == dname) {
                 continue;
             }
-            collect_rust_project_dir_files(root, &p, out);
+            collect_rust_project_dir_files_with_ignores(root, &p, ignore_dirs, out);
         } else if p.is_file() {
             let fname = p.file_name().and_then(|s| s.to_str()).unwrap_or("");
             if is_rust_ext(fname) {
@@ -1431,7 +1505,23 @@ pub fn transpile_rust_project(
     cpp_std: &str,
     emit_header_comment: bool,
 ) -> Result<ProjectTranspileResult, TranspileError> {
-    let t0 = Instant::now();
+    let opts = crate::TranspileOptions {
+        cpp_std: cpp_std.to_string(),
+        emit_header_comment,
+        ..crate::TranspileOptions::default()
+    };
+    transpile_rust_project_with_options(project_name, input_files, &opts)
+}
+
+/// Transpiles a multi-file Rust project with full `TranspileOptions`.
+pub fn transpile_rust_project_with_options(
+    project_name: &str,
+    input_files: &[ProjectFile],
+    opts: &crate::TranspileOptions,
+) -> Result<ProjectTranspileResult, TranspileError> {
+    let cpp_std = opts.cpp_std.as_str();
+    let emit_header_comment = opts.emit_header_comment;
+    let t0 = start_timer();
     let files = normalize_rust_project_files(input_files);
     if files.is_empty() {
         return Err(TranspileError::new(
@@ -1540,6 +1630,19 @@ pub fn transpile_rust_project(
     for (owner, it) in moved_impls {
         if let Some(prog) = mod_map.get_mut(&owner) {
             prog.items.push(it);
+        }
+    }
+
+    if !opts.type_mappings.is_empty() {
+        for prog in mod_map.values_mut() {
+            crate::passes::config_pass::apply_type_mappings(prog, &opts.type_mappings);
+        }
+    }
+    if opts.naming_style == crate::config::NamingStyle::Idiomatic {
+        let refs: Vec<&Program> = mod_map.values().collect();
+        let plan = crate::passes::naming::RenamePlan::from_programs(&refs, Language::Cpp);
+        for prog in mod_map.values_mut() {
+            plan.apply(prog);
         }
     }
 
@@ -1685,7 +1788,7 @@ pub fn transpile_rust_project(
     Ok(ProjectTranspileResult {
         files: out_files,
         analysis,
-        total_us: t0.elapsed().as_micros(),
+        total_us: elapsed_us(t0),
     })
 }
 

@@ -282,7 +282,12 @@ fn collect_mutations_in_expr(expr: &Expr, syms: &SymbolTable, mutated: &mut Hash
                 collect_mutations_in_expr(a, syms, mutated);
             }
         }
-        Expr::Binary { left, right, .. } => {
+        Expr::Binary { op, left, right } => {
+            if *op == BinOp::Shr && matches!(left.as_ref(), Expr::Ident(n) if n == "cin") {
+                if let Some(name) = root_ident(right) {
+                    mutated.insert(name.to_string());
+                }
+            }
             collect_mutations_in_expr(left, syms, mutated);
             collect_mutations_in_expr(right, syms, mutated);
         }

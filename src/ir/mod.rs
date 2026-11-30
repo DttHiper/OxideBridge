@@ -66,6 +66,7 @@ pub struct StructDef {
     pub is_generator: bool,
     pub generator_yield_ty: Option<Type>,
     pub is_forward_decl: bool,
+    pub is_repr_c: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -80,6 +81,7 @@ pub struct Field {
 pub struct EnumDef {
     pub name: String,
     pub variants: Vec<EnumVariant>,
+    pub is_repr_c: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -132,6 +134,8 @@ pub struct FunctionDef {
     pub is_static: bool,
     pub is_inline: bool,
     pub is_extern: bool,
+    pub is_test: bool,
+    pub test_suite: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -183,6 +187,9 @@ pub enum Type {
     MaybeUninit(Box<Type>),
     Queue(Box<Type>),
     Mutex,
+    MutexOf(Box<Type>),
+    Arc(Box<Type>),
+    Atomic(Box<Type>),
     CondVar,
     Thread,
     UniquePtr(Box<Type>),
@@ -391,6 +398,17 @@ pub enum Stmt {
         end: Expr,
         inclusive: bool,
         body: Vec<Stmt>,
+    },
+    Assert {
+        cond: Expr,
+    },
+    AssertEq {
+        left: Expr,
+        right: Expr,
+    },
+    AssertNe {
+        left: Expr,
+        right: Expr,
     },
 }
 

@@ -30,6 +30,12 @@
         <button class="nav-tab" data-view="ir" role="tab" aria-selected="false" data-i18n="nav_ir">
           IR Inspector
         </button>
+        <button class="nav-tab" data-view="graph" role="tab" aria-selected="false" data-i18n="nav_graph">
+          Dependency Graph
+        </button>
+        <button class="nav-tab" data-view="diff" role="tab" aria-selected="false" data-i18n="nav_diff">
+          Diff
+        </button>
         <button class="nav-tab" data-view="batch" role="tab" aria-selected="false" data-i18n="nav_batch">
           Batch
         </button>
@@ -78,6 +84,13 @@
             <option value="c++23">C++23</option>
           </select>
         </label>
+        <label class="setting-row">
+          <span data-i18n="setting_naming_style">Naming Style</span>
+          <select id="setting-naming-style">
+            <option value="preserve" selected data-i18n="naming_preserve">Preserve</option>
+            <option value="idiomatic" data-i18n="naming_idiomatic">Idiomatic (snake / camel)</option>
+          </select>
+        </label>
         <label class="setting-check">
           <input type="checkbox" id="setting-auto-format" />
           <span data-i18n="setting_auto_format">Auto-format output (rustfmt / clang-format)</span>
@@ -92,7 +105,7 @@
         </label>
         <div class="settings-divider"></div>
         <div class="update-row">
-          <span class="meta-chip" id="app-version-chip">v1.2.0</span>
+          <span class="meta-chip" id="app-version-chip">v1.3.0</span>
           <button class="btn btn-secondary btn-sm" id="check-update-btn" data-i18n="btn_check_update">Check for Updates</button>
         </div>
         <div class="update-status hidden" id="update-status"></div>
@@ -252,10 +265,23 @@
               <span class="status-pill" id="verify-status-pill">PENDING</span>
               <span class="verify-times" id="verify-times"></span>
             </div>
-            <button class="btn-mini" id="close-verify-btn" data-i18n="btn_close">Close</button>
+            <div class="verify-options-group">
+              <label class="verify-opt-check" title="Test boundary values (0, -1, 1, INT_MAX, INT_MIN, empty)" data-i18n-title="verify_fuzz_title">
+                <input type="checkbox" id="verify-fuzz-bounds" />
+                <span data-i18n="verify_fuzz_bounds">Fuzz Bounds</span>
+              </label>
+              <label class="verify-opt-check" title="Run C++ ASan/UBSan &amp; Rust Miri (if installed)" data-i18n-title="verify_sanitizers_title">
+                <input type="checkbox" id="verify-sanitizers" />
+                <span data-i18n="verify_sanitizers">Sanitizers</span>
+              </label>
+              <input type="text" id="verify-inputs" class="verify-inputs-field" placeholder="stdin cases (e.g. 5 | 42)" data-i18n-placeholder="verify_inputs_placeholder" />
+              <button class="btn-mini" id="close-verify-btn" data-i18n="btn_close">Close</button>
+            </div>
           </div>
           <div class="verify-body" id="verify-body">
             <div class="benchmark-grid hidden" id="benchmark-grid"></div>
+            <div class="verify-extra-box hidden" id="verify-sanitizer-box"></div>
+            <div class="verify-extra-box hidden" id="verify-cases-box"></div>
             <div class="stdout-grid" id="stdout-grid">
               <div class="stdout-card">
                 <div class="stdout-label" data-i18n="orig_stdout_label">Original Output (stdout)</div>
@@ -299,6 +325,91 @@
         </div>
         <div class="ir-panel">
           <pre id="ir-output" data-i18n="ir_empty">Enter code in the Transpiler tab to inspect IR...</pre>
+        </div>
+      </section>
+
+      <!-- VIEW 2b: Interactive Dependency Graph -->
+      <section class="view" id="view-graph">
+        <div class="toolbar">
+          <div class="toolbar-left">
+            <h2 class="view-title" data-i18n="graph_title">Interactive Dependency Graph</h2>
+            <span class="meta-chip" id="graph-stats-chip">0 nodes · 0 edges</span>
+          </div>
+          <div class="toolbar-right">
+            <div class="graph-legend">
+              <span class="legend-item"><span class="legend-line solid"></span><span data-i18n="graph_legend_dep">Include / Mod</span></span>
+              <span class="legend-item"><span class="legend-line cycle"></span><span data-i18n="graph_legend_cycle">Resolved Cycle</span></span>
+            </div>
+            <button class="btn btn-ghost btn-sm" id="graph-zoom-in">+</button>
+            <button class="btn btn-ghost btn-sm" id="graph-zoom-out">-</button>
+            <button class="btn btn-ghost btn-sm" id="graph-zoom-reset" data-i18n="graph_reset">Reset</button>
+          </div>
+        </div>
+        <div class="graph-workspace">
+          <div class="graph-canvas-wrap" id="graph-canvas-wrap">
+            <div class="graph-empty" id="graph-empty">
+              <p data-i18n="graph_empty_hint">Load a Multi-File project to visualize #include / mod dependencies and resolved circular dependencies.</p>
+              <button class="btn btn-primary" id="graph-load-sample-btn" data-i18n="graph_load_sample">Load Sample Project</button>
+            </div>
+            <svg id="dep-graph-svg" class="hidden" width="100%" height="100%"></svg>
+          </div>
+          <aside class="graph-inspector hidden" id="graph-inspector"></aside>
+        </div>
+      </section>
+
+      <!-- VIEW 2c: Settings Diff -->
+      <section class="view" id="view-diff">
+        <div class="toolbar diff-toolbar">
+          <div class="toolbar-left">
+            <button class="btn btn-ghost btn-sm diff-preset-btn" data-preset="cppstd" data-i18n="diff_preset_cppstd">C++17 vs C++23</button>
+            <button class="btn btn-ghost btn-sm diff-preset-btn" data-preset="strict" data-i18n="diff_preset_strict">Strict Safe: Off vs On</button>
+            <button class="btn btn-ghost btn-sm diff-preset-btn" data-preset="naming" data-i18n="diff_preset_naming">Naming: Preserve vs Idiomatic</button>
+          </div>
+          <div class="toolbar-right">
+            <span class="meta-chip" id="diff-summary-chip">+0 / -0</span>
+            <button class="btn btn-primary" id="run-diff-btn" data-i18n="btn_compare">Compare</button>
+          </div>
+        </div>
+        <div class="diff-config-row">
+          <div class="diff-config-card">
+            <strong data-i18n="diff_config_a">Configuration A (Left)</strong>
+            <div class="diff-config-controls">
+              <select id="diff-a-cppstd">
+                <option value="c++17">C++17</option>
+                <option value="c++20" selected>C++20</option>
+                <option value="c++23">C++23</option>
+              </select>
+              <select id="diff-a-naming">
+                <option value="preserve" selected data-i18n="naming_preserve">Preserve</option>
+                <option value="idiomatic" data-i18n="naming_idiomatic">Idiomatic</option>
+              </select>
+              <label class="verify-opt-check"><input type="checkbox" id="diff-a-strict" /> <span data-i18n="diff_strict_short">Strict Safe</span></label>
+              <span class="meta-chip" id="diff-a-quality">—</span>
+            </div>
+          </div>
+          <div class="diff-config-card">
+            <strong data-i18n="diff_config_b">Configuration B (Right)</strong>
+            <div class="diff-config-controls">
+              <select id="diff-b-cppstd">
+                <option value="c++17">C++17</option>
+                <option value="c++20">C++20</option>
+                <option value="c++23" selected>C++23</option>
+              </select>
+              <select id="diff-b-naming">
+                <option value="preserve" selected data-i18n="naming_preserve">Preserve</option>
+                <option value="idiomatic" data-i18n="naming_idiomatic">Idiomatic</option>
+              </select>
+              <label class="verify-opt-check"><input type="checkbox" id="diff-b-strict" /> <span data-i18n="diff_strict_short">Strict Safe</span></label>
+              <span class="meta-chip" id="diff-b-quality">—</span>
+            </div>
+          </div>
+        </div>
+        <div class="diff-table-wrap">
+          <table class="diff-table">
+            <tbody id="diff-tbody">
+              <tr><td colspan="4" class="empty-row" data-i18n="diff_empty">Enter code in Transpiler and click Compare to inspect differences across settings.</td></tr>
+            </tbody>
+          </table>
         </div>
       </section>
 
@@ -391,7 +502,7 @@
           <div>
             <h2 id="update-modal-title" data-i18n="update_modal_title">Update Available</h2>
             <div class="update-version-row">
-              <span class="meta-chip" id="update-ver-current">v1.2.0</span>
+              <span class="meta-chip" id="update-ver-current">v1.3.0</span>
               <span class="update-ver-arrow">→</span>
               <span class="update-ver-pill" id="update-ver-latest">v1.3.0</span>
               <span class="meta-chip" id="update-meta-chip"></span>

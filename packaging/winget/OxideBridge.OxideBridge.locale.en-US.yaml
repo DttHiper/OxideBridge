@@ -1,0 +1,17 @@
+PackageIdentifier: OxideBridge.OxideBridge
+PackageVersion: 1.3.0
+PackageLocale: en-US
+Publisher: OxideBridge
+PublisherUrl: https://github.com/dtthiper/OxideBridge
+PackageName: OxideBridge
+PackageUrl: https://github.com/dtthiper/OxideBridge
+License: MIT
+ShortDescription: Zero-dependency bidirectional C++ <-> Rust transpiler, verifier, and desktop studio.
+Tags:
+  - cpp
+  - rust
+  - transpiler
+  - converter
+  - cli
+ManifestType: defaultLocale
+ManifestVersion: 1.6.0

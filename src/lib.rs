@@ -1,19 +1,86 @@
 pub mod analyzer;
 pub mod backend;
+pub mod config;
 pub mod diagnostics;
+pub mod diff;
+pub mod ffi;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod formatter;
 pub mod frontend;
 pub mod ir;
 pub mod json;
 pub mod passes;
 pub mod project;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod server;
+pub mod sourcemap;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod updater;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod verifier;
+pub mod wasm;
 pub mod zip;
 
+use crate::config::{NamingStyle, ProjectConfig};
 use crate::diagnostics::{Language, TranspileError};
-use std::time::Instant;
+use std::collections::BTreeMap;
+
+#[cfg(not(target_arch = "wasm32"))]
+struct Timer(std::time::Instant);
+#[cfg(not(target_arch = "wasm32"))]
+impl Timer {
+    fn start() -> Self {
+        Self(std::time::Instant::now())
+    }
+    fn elapsed_us(&self) -> u128 {
+        self.0.elapsed().as_micros()
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+struct Timer;
+#[cfg(target_arch = "wasm32")]
+impl Timer {
+    fn start() -> Self {
+        Self
+    }
+    fn elapsed_us(&self) -> u128 {
+        0
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct TranspileOptions {
+    pub cpp_std: String,
+    pub emit_header_comment: bool,
+    pub strict_safe_rust: bool,
+    pub naming_style: NamingStyle,
+    pub type_mappings: BTreeMap<String, String>,
+}
+
+impl Default for TranspileOptions {
+    fn default() -> Self {
+        Self {
+            cpp_std: "c++20".to_string(),
+            emit_header_comment: true,
+            strict_safe_rust: false,
+            naming_style: NamingStyle::Preserve,
+            type_mappings: BTreeMap::new(),
+        }
+    }
+}
+
+impl From<&ProjectConfig> for TranspileOptions {
+    fn from(cfg: &ProjectConfig) -> Self {
+        Self {
+            cpp_std: cfg.cpp_std.clone(),
+            emit_header_comment: true,
+            strict_safe_rust: cfg.strict_safe_rust,
+            naming_style: cfg.naming_style,
+            type_mappings: cfg.type_mappings.clone(),
+        }
+    }
+}
 
 #[derive(Debug, Clone)]
 pub struct TranspileStats {
@@ -28,6 +95,8 @@ pub struct TranspileStats {
 pub struct TranspileResult {
     pub code: String,
     pub stats: TranspileStats,
+    pub source_map: Vec<sourcemap::SourceMapEntry>,
+    pub ir_nodes: Vec<sourcemap::IrNodeView>,
 }
 
 /// Transpiles source code from `from` language to `to` language.
@@ -47,37 +116,63 @@ pub fn transpile_with_options(
     cpp_std: &str,
     emit_header_comment: bool,
 ) -> Result<TranspileResult, TranspileError> {
-    let t0 = Instant::now();
+    let opts = TranspileOptions {
+        cpp_std: cpp_std.to_string(),
+        emit_header_comment,
+        ..TranspileOptions::default()
+    };
+    transpile_with_config(source, from, to, &opts)
+}
+
+/// Transpiles source code using full `TranspileOptions` (including `oxidebridge.toml` settings).
+pub fn transpile_with_config(
+    source: &str,
+    from: Language,
+    to: Language,
+    opts: &TranspileOptions,
+) -> Result<TranspileResult, TranspileError> {
+    let t0 = Timer::start();
 
     let mut program = match from {
         Language::Cpp => frontend::cpp::parse_cpp(source)?,
         Language::Rust => frontend::rust::parse_rust(source)?,
     };
-    let t1 = Instant::now();
+    let parse_us = t0.elapsed_us();
 
-    let syms = passes::run_passes(&mut program, to);
-    let t2 = Instant::now();
+    let t1 = Timer::start();
+    let syms = passes::run_passes_with_options(
+        &mut program,
+        to,
+        opts.naming_style,
+        &opts.type_mappings,
+    );
+    let pass_us = t1.elapsed_us();
 
+    let t2 = Timer::start();
     let code = match to {
         Language::Cpp => backend::cpp_gen::generate_cpp_with_options(
             &program,
             &syms,
-            cpp_std,
-            emit_header_comment,
+            &opts.cpp_std,
+            opts.emit_header_comment,
         ),
         Language::Rust => backend::rust_gen::generate_rust(&program, &syms),
     };
-    let t3 = Instant::now();
+    let codegen_us = t2.elapsed_us();
+    let (source_map, ir_nodes) =
+        sourcemap::build_source_map_and_ir_nodes(&program, source, &code, from, to);
 
     Ok(TranspileResult {
         code,
         stats: TranspileStats {
-            parse_us: (t1 - t0).as_micros(),
-            pass_us: (t2 - t1).as_micros(),
-            codegen_us: (t3 - t2).as_micros(),
-            total_us: (t3 - t0).as_micros(),
+            parse_us,
+            pass_us,
+            codegen_us,
+            total_us: t0.elapsed_us(),
             ir_items: program.items.len(),
         },
+        source_map,
+        ir_nodes,
     })
 }
 
@@ -96,4 +191,18 @@ pub fn dump_ir(source: &str, from: Language) -> Result<String, TranspileError> {
     };
     passes::run_passes(&mut program, from.opposite());
     Ok(ir::visitor::format_ir(&program))
+}
+
+pub fn dump_ir_with_nodes(
+    source: &str,
+    from: Language,
+) -> Result<(String, Vec<sourcemap::IrNodeView>), TranspileError> {
+    let mut program = match from {
+        Language::Cpp => frontend::cpp::parse_cpp(source)?,
+        Language::Rust => frontend::rust::parse_rust(source)?,
+    };
+    passes::run_passes(&mut program, from.opposite());
+    let text = ir::visitor::format_ir(&program);
+    let nodes = sourcemap::build_ir_nodes(&program);
+    Ok((text, nodes))
 }

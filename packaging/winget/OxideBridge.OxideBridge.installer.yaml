@@ -1,0 +1,15 @@
+PackageIdentifier: OxideBridge.OxideBridge
+PackageVersion: 1.3.0
+InstallerType: zip
+NestedInstallerType: portable
+NestedInstallerFiles:
+  - RelativeFilePath: oxide-bridge.exe
+    PortableCommandAlias: oxide-bridge
+  - RelativeFilePath: OxideBridge.exe
+    PortableCommandAlias: OxideBridge
+Installers:
+  - Architecture: x64
+    InstallerUrl: https://github.com/dtthiper/OxideBridge/releases/download/v1.3.0/OxideBridge-Windows-x64.zip
+    InstallerSha256: REPLACE_WITH_SHA256_AFTER_RELEASE
+ManifestType: installer
+ManifestVersion: 1.6.0

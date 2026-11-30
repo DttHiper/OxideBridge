@@ -12,6 +12,8 @@
       aria_output_tabs: "Generated Module Files",
       nav_transpiler: "Transpiler",
       nav_ir: "IR Inspector",
+      nav_graph: "Dependency Graph",
+      nav_diff: "Diff",
       nav_batch: "Batch",
       live_title: "Transpile live while typing (120ms debounce)",
       live_label: "Live",
@@ -133,6 +135,31 @@
       settings_title: "Settings & Updates",
       settings_heading: "Transpiler Settings",
       setting_cpp_std: "Target C++ Standard",
+      setting_naming_style: "Naming Style",
+      naming_preserve: "Preserve",
+      naming_idiomatic: "Idiomatic (snake / camel)",
+      verify_fuzz_bounds: "Fuzz Bounds",
+      verify_fuzz_title: "Test boundary values (0, -1, 1, INT_MAX, INT_MIN, empty)",
+      verify_sanitizers: "Sanitizers",
+      verify_sanitizers_title: "Run C++ ASan/UBSan & Rust Miri (if installed)",
+      verify_inputs_placeholder: "stdin cases (e.g. 5 | 42)",
+      quick_fixes_heading: "Quick-Fix Suggestions",
+      apply_fix_btn: "Apply Fix",
+      fix_applied_toast: "Quick-fix applied",
+      graph_title: "Interactive Dependency Graph",
+      graph_legend_dep: "Include / Mod",
+      graph_legend_cycle: "Resolved Cycle",
+      graph_reset: "Reset",
+      graph_empty_hint: "Load a Multi-File project to visualize #include / mod dependencies and resolved circular dependencies.",
+      graph_load_sample: "Load Sample Project",
+      diff_preset_cppstd: "C++17 vs C++23",
+      diff_preset_strict: "Strict Safe: Off vs On",
+      diff_preset_naming: "Naming: Preserve vs Idiomatic",
+      btn_compare: "Compare",
+      diff_config_a: "Configuration A (Left)",
+      diff_config_b: "Configuration B (Right)",
+      diff_strict_short: "Strict Safe",
+      diff_empty: "Enter code in Transpiler and click Compare to inspect differences across settings.",
       setting_auto_format: "Auto-format output (rustfmt / clang-format)",
       setting_strict_safe: "Strict Safe Rust scoring",
       setting_preserve_comments: "Emit generated file header comment",
@@ -184,6 +211,8 @@
       aria_output_tabs: "Üretilen Modül Dosyaları",
       nav_transpiler: "Dönüştürücü",
       nav_ir: "IR İnceleyici",
+      nav_graph: "Bağımlılık Grafiği",
+      nav_diff: "Karşılaştır",
       nav_batch: "Toplu Çeviri",
       live_title: "Yazarken anlık çevir (120ms debounce)",
       live_label: "Canlı Çeviri",
@@ -345,6 +374,31 @@
       proj_rs_group: "Rust Crate → C++",
       rust_crate_badge: "Rust Crate",
       cpp_proj_badge: "C++ Projesi",
+      setting_naming_style: "İsimlendirme Stili",
+      naming_preserve: "Koru (Orijinal)",
+      naming_idiomatic: "İdiyomatik (snake / camel)",
+      verify_fuzz_bounds: "Sınır Değerler",
+      verify_fuzz_title: "Sınır değerleri test et (0, -1, 1, INT_MAX, INT_MIN, boş)",
+      verify_sanitizers: "Sanitizers",
+      verify_sanitizers_title: "C++ ASan/UBSan ve Rust Miri (kuruluysa) çalıştır",
+      verify_inputs_placeholder: "stdin senaryoları (ör. 5 | 42)",
+      quick_fixes_heading: "Otomatik İyileştirme Önerileri",
+      apply_fix_btn: "Uygula",
+      fix_applied_toast: "Düzeltme uygulandı",
+      graph_title: "Etkileşimli Bağımlılık Grafiği",
+      graph_legend_dep: "Include / Mod",
+      graph_legend_cycle: "Çözülen Döngü",
+      graph_reset: "Sıfırla",
+      graph_empty_hint: "#include / mod bağımlılıklarını ve çözülen döngüsel bağımlılıkları görselleştirmek için Çoklu Dosya projesi yükleyin.",
+      graph_load_sample: "Örnek Proje Yükle",
+      diff_preset_cppstd: "C++17 vs C++23",
+      diff_preset_strict: "Katı Güvenlik: Kapalı vs Açık",
+      diff_preset_naming: "İsimlendirme: Koru vs İdiyomatik",
+      btn_compare: "Karşılaştır",
+      diff_config_a: "Yapılandırma A (Sol)",
+      diff_config_b: "Yapılandırma B (Sağ)",
+      diff_strict_short: "Katı Güvenlik",
+      diff_empty: "Ayarlar arası farkları görmek için Dönüştürücüye kod girip Karşılaştır'a tıklayın.",
     },
   };
 
@@ -366,12 +420,16 @@
     abortCtrl: null,
     debounceTimer: null,
     lastResultCode: "",
+    sourceMap: [],
+    irNodes: [],
+    activeIrId: null,
     singleCode: "",
     singleFrom: "cpp",
     singleTo: "rust",
     projectFrom: "cpp",
     projectTo: "rust",
     cppStd: localStorage.getItem("oxide_cpp_std") || "c++20",
+    namingStyle: localStorage.getItem("oxide_naming_style") || "preserve",
     autoFormat: localStorage.getItem("oxide_auto_format") === "true",
     strictSafe: localStorage.getItem("oxide_strict_safe") === "true",
     preserveComments: localStorage.getItem("oxide_preserve_comments") !== "false",
@@ -390,6 +448,7 @@
   const settingsDrawer = document.getElementById("settings-drawer");
   const closeSettingsBtn = document.getElementById("close-settings-btn");
   const settingCppStd = document.getElementById("setting-cpp-std");
+  const settingNamingStyle = document.getElementById("setting-naming-style");
   const settingAutoFormat = document.getElementById("setting-auto-format");
   const settingStrictSafe = document.getElementById("setting-strict-safe");
   const settingPreserveComments = document.getElementById("setting-preserve-comments");
@@ -647,16 +706,96 @@
     return lines;
   }
 
+  function wrapHighlightedLines(html) {
+    const parts = html.split("\n");
+    return parts
+      .map((lineHtml, idx) => `<span class="code-line" data-line="${idx + 1}">${lineHtml || " "}</span>`)
+      .join("\n");
+  }
+
+  function applySourceMapHighlight(srcRange, dstRange, irId) {
+    state.activeIrId = irId || null;
+    srcHighlightCode.querySelectorAll(".code-line.map-active").forEach((el) => el.classList.remove("map-active"));
+    dstHighlightCode.querySelectorAll(".code-line.map-active").forEach((el) => el.classList.remove("map-active"));
+    if (srcRange) {
+      for (let l = srcRange[0]; l <= srcRange[1]; l++) {
+        const el = srcHighlightCode.querySelector(`.code-line[data-line="${l}"]`);
+        if (el) el.classList.add("map-active");
+      }
+    }
+    if (dstRange) {
+      let firstDst = null;
+      for (let l = dstRange[0]; l <= dstRange[1]; l++) {
+        const el = dstHighlightCode.querySelector(`.code-line[data-line="${l}"]`);
+        if (el) {
+          el.classList.add("map-active");
+          if (!firstDst) firstDst = el;
+        }
+      }
+      if (firstDst) {
+        const dstPre = document.getElementById("dst-highlight");
+        if (dstPre) {
+          const lineH = 20.5;
+          dstPre.scrollTop = Math.max(0, (dstRange[0] - 4) * lineH);
+        }
+      }
+    }
+    irOutput.querySelectorAll(".ir-node-row.map-active").forEach((el) => el.classList.remove("map-active"));
+    if (irId) {
+      irOutput.querySelectorAll(`.ir-node-row[data-ir-id="${CSS.escape(irId)}"]`).forEach((el) => {
+        el.classList.add("map-active");
+      });
+    }
+  }
+
+  function highlightBySourceLine(lineNo) {
+    if (!state.sourceMap || state.sourceMap.length === 0) return;
+    let best = null;
+    for (const m of state.sourceMap) {
+      if (lineNo >= m.src_start_line && lineNo <= m.src_end_line) {
+        if (!best || (m.src_end_line - m.src_start_line) < (best.src_end_line - best.src_start_line)) {
+          best = m;
+        }
+      }
+    }
+    if (best) {
+      applySourceMapHighlight(
+        [best.src_start_line, best.src_end_line],
+        [best.dst_start_line, best.dst_end_line],
+        best.ir_id
+      );
+    }
+  }
+
+  function highlightByTargetLine(lineNo) {
+    if (!state.sourceMap || state.sourceMap.length === 0) return;
+    let best = null;
+    for (const m of state.sourceMap) {
+      if (lineNo >= m.dst_start_line && lineNo <= m.dst_end_line) {
+        if (!best || (m.dst_end_line - m.dst_start_line) < (best.dst_end_line - best.dst_start_line)) {
+          best = m;
+        }
+      }
+    }
+    if (best) {
+      applySourceMapHighlight(
+        [best.src_start_line, best.src_end_line],
+        [best.dst_start_line, best.dst_end_line],
+        best.ir_id
+      );
+    }
+  }
+
   function renderSource() {
     const code = srcEditor.value;
-    srcHighlightCode.innerHTML = highlightCode(code, state.from);
+    srcHighlightCode.innerHTML = wrapHighlightedLines(highlightCode(code, state.from));
     const lines = updateGutter(srcGutter, code);
     srcMeta.textContent = t("meta_lines_chars", { lines, chars: code.length });
   }
 
   function renderTarget(code) {
     state.lastResultCode = code;
-    dstHighlightCode.innerHTML = highlightCode(code, state.to);
+    dstHighlightCode.innerHTML = wrapHighlightedLines(highlightCode(code, state.to));
     const lines = updateGutter(dstGutter, code);
     dstMeta.textContent = t("meta_lines_chars", { lines, chars: code.length });
   }
@@ -695,6 +834,8 @@
       views.forEach((v) => v.classList.toggle("active", v.id === `view-${target}`));
       if (target === "ir") {
         runDumpIr();
+      } else if (target === "graph") {
+        renderDependencyGraph();
       }
     });
   });
@@ -716,6 +857,7 @@
   function getTranspileOptions() {
     return {
       cpp_std: state.cppStd,
+      naming_style: state.namingStyle,
       auto_format: state.autoFormat,
       strict_safe: state.strictSafe,
       preserve_comments: state.preserveComments,
@@ -723,6 +865,7 @@
   }
 
   settingCppStd.value = state.cppStd;
+  if (settingNamingStyle) settingNamingStyle.value = state.namingStyle;
   settingAutoFormat.checked = state.autoFormat;
   settingStrictSafe.checked = state.strictSafe;
   settingPreserveComments.checked = state.preserveComments;
@@ -746,6 +889,13 @@
     localStorage.setItem("oxide_cpp_std", state.cppStd);
     runTranspile();
   });
+  if (settingNamingStyle) {
+    settingNamingStyle.addEventListener("change", () => {
+      state.namingStyle = settingNamingStyle.value;
+      localStorage.setItem("oxide_naming_style", state.namingStyle);
+      runTranspile();
+    });
+  }
   settingAutoFormat.addEventListener("change", () => {
     state.autoFormat = settingAutoFormat.checked;
     localStorage.setItem("oxide_auto_format", String(state.autoFormat));
@@ -1144,6 +1294,55 @@
       }
       qualityPopover.appendChild(list);
     }
+
+    if (q.quick_fixes && q.quick_fixes.length > 0 && state.mode === "single") {
+      const qfTitle = document.createElement("div");
+      qfTitle.className = "quality-qf-title";
+      qfTitle.textContent = t("quick_fixes_heading");
+      qualityPopover.appendChild(qfTitle);
+
+      const qfList = document.createElement("div");
+      qfList.className = "quality-qf-list";
+      for (const qf of q.quick_fixes) {
+        const card = document.createElement("div");
+        card.className = "quality-qf-item";
+        const msg = state.uiLang === "tr" ? qf.message_tr : qf.message_en;
+        const info = document.createElement("div");
+        info.className = "quality-qf-msg";
+        info.textContent = `L${qf.line} [${qf.rule_id}]: ${msg}`;
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "btn-mini btn-accent";
+        btn.textContent = t("apply_fix_btn");
+        btn.addEventListener("click", async () => {
+          btn.disabled = true;
+          try {
+            const res = await apiPost("/api/apply-fix", {
+              code: state.lastResultCode,
+              line: qf.line,
+              original_snippet: qf.original_snippet,
+              suggested_fix: qf.suggested_fix,
+              lang: state.to,
+              strict_safe: state.strictSafe,
+            });
+            if (res.ok) {
+              renderTarget(res.code);
+              if (res.quality) renderQualityBadge(res.quality);
+              toast(t("fix_applied_toast"));
+            } else {
+              toast(res.error || t("status_err"), "err");
+              btn.disabled = false;
+            }
+          } catch (_) {
+            btn.disabled = false;
+          }
+        });
+        card.appendChild(info);
+        card.appendChild(btn);
+        qfList.appendChild(card);
+      }
+      qualityPopover.appendChild(qfList);
+    }
   }
 
   qualityBadge.addEventListener("click", (e) => {
@@ -1301,6 +1500,8 @@
         state.abortCtrl.signal
       );
       if (data.ok) {
+        state.sourceMap = data.source_map || [];
+        state.irNodes = data.ir_nodes || [];
         renderTarget(data.code);
         renderQualityBadge(data.quality);
         statParse.textContent = `${data.stats.parse_us} µs`;
@@ -1342,11 +1543,26 @@
     verifyErrorBox.classList.add("hidden");
     verifyBtn.disabled = true;
 
+    const verifyFuzzEl = document.getElementById("verify-fuzz-bounds");
+    const verifySanEl = document.getElementById("verify-sanitizers");
+    const verifyInputsEl = document.getElementById("verify-inputs");
+    const verifySanBox = document.getElementById("verify-sanitizer-box");
+    const verifyCasesBox = document.getElementById("verify-cases-box");
+    if (verifySanBox) { verifySanBox.classList.add("hidden"); verifySanBox.textContent = ""; }
+    if (verifyCasesBox) { verifyCasesBox.classList.add("hidden"); verifyCasesBox.textContent = ""; }
+
+    const rawInputs = verifyInputsEl && verifyInputsEl.value.trim()
+      ? verifyInputsEl.value.split("|").map((s) => s.trim())
+      : [];
+
     try {
       const data = await apiPost("/api/verify", {
         code,
         from: state.from,
         to: state.to,
+        fuzz_bounds: Boolean(verifyFuzzEl && verifyFuzzEl.checked),
+        sanitizers: Boolean(verifySanEl && verifySanEl.checked),
+        inputs: rawInputs,
         ...getTranspileOptions(),
       });
       verifyProgress.classList.remove("loading");
@@ -1368,6 +1584,17 @@
         target: v.target_compile_ms,
       });
       renderBenchmarks(v);
+      if (verifySanBox && v.sanitizer_report) {
+        const sr = v.sanitizer_report;
+        verifySanBox.textContent = `C++ Sanitizer: ${sr.cpp_sanitizer_message}\nRust Miri: ${sr.miri_message}`;
+        verifySanBox.classList.remove("hidden");
+      }
+      if (verifyCasesBox && v.case_results && v.case_results.length > 0) {
+        verifyCasesBox.textContent = v.case_results
+          .map((c) => `[${c.passed ? "PASS" : "FAIL"}] ${c.label} (exit ${c.orig_exit}/${c.target_exit})`)
+          .join("\n");
+        verifyCasesBox.classList.remove("hidden");
+      }
       if (v.success) {
         verifyStatusPill.className = "status-pill pass";
         verifyStatusPill.textContent = t("verify_pass_pill");
@@ -1388,6 +1615,36 @@
       verifyStatusPill.textContent = t("verify_conn_pill");
       verifyErrorBox.textContent = String(e);
       verifyErrorBox.classList.remove("hidden");
+    }
+  }
+
+  function renderInteractiveIr(irText, nodes) {
+    if (!nodes || nodes.length === 0) {
+      irOutput.textContent = irText;
+      return;
+    }
+    irOutput.innerHTML = "";
+    const hdr = document.createElement("div");
+    hdr.className = "ir-node-row ir-header";
+    hdr.textContent = (irText || "").split("\n")[0] || "Program";
+    irOutput.appendChild(hdr);
+    for (const n of nodes) {
+      const row = document.createElement("div");
+      row.className = `ir-node-row${state.activeIrId === n.ir_id ? " map-active" : ""}`;
+      row.dataset.irId = n.ir_id;
+      row.style.paddingLeft = `${(n.indent || 1) * 16}px`;
+      row.textContent = n.label;
+      row.addEventListener("click", () => {
+        const match = (state.sourceMap || []).find((m) => m.ir_id === n.ir_id);
+        if (match) {
+          applySourceMapHighlight(
+            [match.src_start_line, match.src_end_line],
+            [match.dst_start_line, match.dst_end_line],
+            n.ir_id
+          );
+        }
+      });
+      irOutput.appendChild(row);
     }
   }
 
@@ -1416,7 +1673,12 @@
     }
     try {
       const data = await apiPost("/api/dump-ir", { code, from: state.from });
-      irOutput.textContent = data.ok ? data.ir : `${t("ir_err")}: ${data.error}`;
+      if (data.ok) {
+        if (data.ir_nodes) state.irNodes = data.ir_nodes;
+        renderInteractiveIr(data.ir, data.ir_nodes);
+      } else {
+        irOutput.textContent = `${t("ir_err")}: ${data.error}`;
+      }
     } catch (e) {
       irOutput.textContent = `${t("ir_conn_err")}: ${e}`;
     }
@@ -2261,6 +2523,17 @@
         target: v.target_compile_ms,
       });
       renderBenchmarks(v);
+      if (verifySanBox && v.sanitizer_report) {
+        const sr = v.sanitizer_report;
+        verifySanBox.textContent = `C++ Sanitizer: ${sr.cpp_sanitizer_message}\nRust Miri: ${sr.miri_message}`;
+        verifySanBox.classList.remove("hidden");
+      }
+      if (verifyCasesBox && v.case_results && v.case_results.length > 0) {
+        verifyCasesBox.textContent = v.case_results
+          .map((c) => `[${c.passed ? "PASS" : "FAIL"}] ${c.label} (exit ${c.orig_exit}/${c.target_exit})`)
+          .join("\n");
+        verifyCasesBox.classList.remove("hidden");
+      }
       if (v.success) {
         verifyStatusPill.className = "status-pill pass";
         verifyStatusPill.textContent = t("verify_pass_pill");
@@ -2399,6 +2672,271 @@
     }
   });
 
+  // --- Source Map Cross-Highlighting ---
+  function getCursorLine(textarea) {
+    const pos = textarea.selectionStart || 0;
+    return textarea.value.slice(0, pos).split("\n").length;
+  }
+  srcEditor.addEventListener("click", () => {
+    if (state.mode === "single") highlightBySourceLine(getCursorLine(srcEditor));
+  });
+  srcEditor.addEventListener("keyup", () => {
+    if (state.mode === "single") highlightBySourceLine(getCursorLine(srcEditor));
+  });
+  dstHighlightCode.addEventListener("click", (e) => {
+    if (state.mode !== "single") return;
+    const span = e.target.closest(".code-line");
+    if (span && span.dataset.line) {
+      highlightByTargetLine(parseInt(span.dataset.line, 10));
+    }
+  });
+
+  // --- Interactive Dependency Graph (Pure SVG) ---
+  const graphSvg = document.getElementById("dep-graph-svg");
+  const graphEmpty = document.getElementById("graph-empty");
+  const graphStatsChip = document.getElementById("graph-stats-chip");
+  const graphInspector = document.getElementById("graph-inspector");
+  const graphLoadSampleBtn = document.getElementById("graph-load-sample-btn");
+  let graphZoom = 1;
+  let graphPan = { x: 0, y: 0 };
+
+  function renderDependencyGraph() {
+    if (!graphSvg) return;
+    const graph = state.projectAnalysis && state.projectAnalysis.graph;
+    if (!graph || !graph.nodes || graph.nodes.length === 0) {
+      graphSvg.classList.add("hidden");
+      if (graphEmpty) graphEmpty.classList.remove("hidden");
+      if (graphStatsChip) graphStatsChip.textContent = "0 nodes · 0 edges";
+      if (graphInspector) graphInspector.classList.add("hidden");
+      return;
+    }
+    if (graphEmpty) graphEmpty.classList.add("hidden");
+    graphSvg.classList.remove("hidden");
+    if (graphStatsChip) {
+      graphStatsChip.textContent = `${graph.nodes.length} nodes · ${graph.edges.length} edges`;
+    }
+
+    const width = 820;
+    const height = 460;
+    const cx = width / 2;
+    const cy = height / 2;
+    const r = Math.min(width, height) * 0.34;
+    const positions = {};
+    graph.nodes.forEach((n, idx) => {
+      const ang = (idx / Math.max(1, graph.nodes.length)) * Math.PI * 2 - Math.PI / 2;
+      positions[n.id] = {
+        x: cx + r * Math.cos(ang),
+        y: cy + r * Math.sin(ang),
+      };
+    });
+
+    const svgNs = "http://www.w3.org/2000/svg";
+    graphSvg.setAttribute("viewBox", `0 0 ${width} ${height}`);
+    graphSvg.innerHTML = "";
+
+    const defs = document.createElementNS(svgNs, "defs");
+    defs.innerHTML = `
+      <marker id="arrow-normal" viewBox="0 0 10 10" refX="26" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+        <path d="M 0 1 L 10 5 L 0 9 z" fill="#7c8aa5" />
+      </marker>
+      <marker id="arrow-cycle" viewBox="0 0 10 10" refX="26" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+        <path d="M 0 1 L 10 5 L 0 9 z" fill="#f97316" />
+      </marker>
+    `;
+    graphSvg.appendChild(defs);
+
+    const rootG = document.createElementNS(svgNs, "g");
+    const applyTransform = () => {
+      rootG.setAttribute("transform", `translate(${graphPan.x}, ${graphPan.y}) scale(${graphZoom})`);
+    };
+    applyTransform();
+    graphSvg.appendChild(rootG);
+
+    const edgeEls = [];
+    for (const e of graph.edges) {
+      const p1 = positions[e.from];
+      const p2 = positions[e.to];
+      if (!p1 || !p2) continue;
+      const line = document.createElementNS(svgNs, "line");
+      line.setAttribute("x1", String(p1.x));
+      line.setAttribute("y1", String(p1.y));
+      line.setAttribute("x2", String(p2.x));
+      line.setAttribute("y2", String(p2.y));
+      line.setAttribute("class", `graph-edge${e.is_cycle ? " cycle" : ""}`);
+      line.setAttribute("marker-end", e.is_cycle ? "url(#arrow-cycle)" : "url(#arrow-normal)");
+      rootG.appendChild(line);
+      edgeEls.push({ edge: e, el: line });
+    }
+
+    for (const n of graph.nodes) {
+      const p = positions[n.id];
+      const g = document.createElementNS(svgNs, "g");
+      g.setAttribute("transform", `translate(${p.x}, ${p.y})`);
+      g.setAttribute("class", `graph-node${n.in_cycle ? " in-cycle" : ""}`);
+
+      const circle = document.createElementNS(svgNs, "circle");
+      circle.setAttribute("r", "22");
+      circle.setAttribute("class", `node-circle kind-${n.kind}`);
+      g.appendChild(circle);
+
+      const label = document.createElementNS(svgNs, "text");
+      label.setAttribute("y", "36");
+      label.setAttribute("text-anchor", "middle");
+      label.setAttribute("class", "node-label");
+      label.textContent = n.label;
+      g.appendChild(label);
+
+      let dragging = false;
+      g.addEventListener("mousedown", (ev) => {
+        ev.stopPropagation();
+        dragging = true;
+      });
+      window.addEventListener("mousemove", (ev) => {
+        if (!dragging) return;
+        const rect = graphSvg.getBoundingClientRect();
+        p.x = ((ev.clientX - rect.left) / rect.width) * width / graphZoom - graphPan.x / graphZoom;
+        p.y = ((ev.clientY - rect.top) / rect.height) * height / graphZoom - graphPan.y / graphZoom;
+        g.setAttribute("transform", `translate(${p.x}, ${p.y})`);
+        for (const item of edgeEls) {
+          if (item.edge.from === n.id) {
+            item.el.setAttribute("x1", String(p.x));
+            item.el.setAttribute("y1", String(p.y));
+          }
+          if (item.edge.to === n.id) {
+            item.el.setAttribute("x2", String(p.x));
+            item.el.setAttribute("y2", String(p.y));
+          }
+        }
+      });
+      window.addEventListener("mouseup", () => {
+        dragging = false;
+      });
+
+      g.addEventListener("click", () => {
+        if (!graphInspector) return;
+        const outgoing = graph.edges.filter((e) => e.from === n.id).map((e) => e.to);
+        const incoming = graph.edges.filter((e) => e.to === n.id).map((e) => e.from);
+        graphInspector.classList.remove("hidden");
+        graphInspector.innerHTML = `
+          <h3>${escapeHtml(n.id)}</h3>
+          <p><strong>Kind:</strong> ${escapeHtml(n.kind)} · <strong>Cycle:</strong> ${n.in_cycle ? "Yes (Resolved)" : "No"}</p>
+          <p><strong>Depends on:</strong> ${outgoing.length ? escapeHtml(outgoing.join(", ")) : "—"}</p>
+          <p><strong>Used by:</strong> ${incoming.length ? escapeHtml(incoming.join(", ")) : "—"}</p>
+        `;
+      });
+
+      rootG.appendChild(g);
+    }
+  }
+
+  document.getElementById("graph-zoom-in")?.addEventListener("click", () => {
+    graphZoom = Math.min(2.5, graphZoom + 0.2);
+    renderDependencyGraph();
+  });
+  document.getElementById("graph-zoom-out")?.addEventListener("click", () => {
+    graphZoom = Math.max(0.4, graphZoom - 0.2);
+    renderDependencyGraph();
+  });
+  document.getElementById("graph-zoom-reset")?.addEventListener("click", () => {
+    graphZoom = 1;
+    graphPan = { x: 0, y: 0 };
+    renderDependencyGraph();
+  });
+  graphLoadSampleBtn?.addEventListener("click", async () => {
+    await setMode("project");
+    await loadProjectExampleByPath("examples/cpp_multifile_project");
+    renderDependencyGraph();
+  });
+
+  // --- Settings Diff View ---
+  const diffACppStd = document.getElementById("diff-a-cppstd");
+  const diffANaming = document.getElementById("diff-a-naming");
+  const diffAStrict = document.getElementById("diff-a-strict");
+  const diffBCppStd = document.getElementById("diff-b-cppstd");
+  const diffBNaming = document.getElementById("diff-b-naming");
+  const diffBStrict = document.getElementById("diff-b-strict");
+  const diffAQuality = document.getElementById("diff-a-quality");
+  const diffBQuality = document.getElementById("diff-b-quality");
+  const diffSummaryChip = document.getElementById("diff-summary-chip");
+  const diffTbody = document.getElementById("diff-tbody");
+  const runDiffBtn = document.getElementById("run-diff-btn");
+
+  async function runDiff() {
+    const code = srcEditor.value;
+    if (!code.trim()) {
+      toast(t("verify_enter_code"), "err");
+      return;
+    }
+    try {
+      const data = await apiPost("/api/diff", {
+        code,
+        from: state.from,
+        to: state.to,
+        config_a: {
+          cpp_std: diffACppStd?.value || "c++17",
+          naming_style: diffANaming?.value || "preserve",
+          strict_safe: Boolean(diffAStrict?.checked),
+        },
+        config_b: {
+          cpp_std: diffBCppStd?.value || "c++23",
+          naming_style: diffBNaming?.value || "preserve",
+          strict_safe: Boolean(diffBStrict?.checked),
+        },
+      });
+      if (!data.ok) {
+        toast(data.error || t("status_err"), "err");
+        return;
+      }
+      if (diffAQuality && data.left_quality) {
+        diffAQuality.textContent = `${data.left_quality.grade} (${data.left_quality.score}/100)`;
+      }
+      if (diffBQuality && data.right_quality) {
+        diffBQuality.textContent = `${data.right_quality.grade} (${data.right_quality.score}/100)`;
+      }
+      if (diffSummaryChip && data.stats) {
+        diffSummaryChip.textContent = `+${data.stats.added} / -${data.stats.removed}`;
+      }
+      if (diffTbody) {
+        diffTbody.innerHTML = "";
+        for (const dl of data.diff_lines || []) {
+          const tr = document.createElement("tr");
+          tr.className = `diff-row diff-${dl.tag}`;
+          tr.innerHTML = `
+            <td class="diff-ln">${dl.left_line ?? ""}</td>
+            <td class="diff-code">${escapeHtml(dl.left_text || "")}</td>
+            <td class="diff-ln">${dl.right_line ?? ""}</td>
+            <td class="diff-code">${escapeHtml(dl.right_text || "")}</td>
+          `;
+          diffTbody.appendChild(tr);
+        }
+      }
+    } catch (_) {
+      toast(t("status_conn_err"), "err");
+    }
+  }
+
+  runDiffBtn?.addEventListener("click", runDiff);
+  document.querySelectorAll(".diff-preset-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const p = btn.dataset.preset;
+      if (p === "cppstd") {
+        if (diffACppStd) diffACppStd.value = "c++17";
+        if (diffBCppStd) diffBCppStd.value = "c++23";
+        if (diffANaming) diffANaming.value = "preserve";
+        if (diffBNaming) diffBNaming.value = "preserve";
+        if (diffAStrict) diffAStrict.checked = false;
+        if (diffBStrict) diffBStrict.checked = false;
+      } else if (p === "strict") {
+        if (diffAStrict) diffAStrict.checked = false;
+        if (diffBStrict) diffBStrict.checked = true;
+      } else if (p === "naming") {
+        if (diffANaming) diffANaming.value = "preserve";
+        if (diffBNaming) diffBNaming.value = "idiomatic";
+      }
+      runDiff();
+    });
+  });
+
   // Init
   applyUiLanguage(state.uiLang);
   loadExamples();
@@ -2407,6 +2945,25 @@
     .then((r) => r.json())
     .then((d) => {
       if (d && d.version) appVersionChip.textContent = `v${d.version}`;
+    })
+    .catch(() => {});
+  fetch("/api/config")
+    .then((r) => r.json())
+    .then((d) => {
+      if (d && d.ok && d.found && d.config) {
+        if (!localStorage.getItem("oxide_cpp_std") && d.config.cpp_std) {
+          state.cppStd = d.config.cpp_std;
+          settingCppStd.value = state.cppStd;
+        }
+        if (!localStorage.getItem("oxide_naming_style") && d.config.naming_style) {
+          state.namingStyle = d.config.naming_style;
+          if (settingNamingStyle) settingNamingStyle.value = state.namingStyle;
+        }
+        if (localStorage.getItem("oxide_strict_safe") === null && typeof d.config.strict_safe_rust === "boolean") {
+          state.strictSafe = d.config.strict_safe_rust;
+          settingStrictSafe.checked = state.strictSafe;
+        }
+      }
     })
     .catch(() => {});
   setTimeout(() => {

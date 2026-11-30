@@ -1,13 +1,17 @@
-use crate::analyzer::{analyze_code, analyze_project_files, QualityReport};
+use crate::analyzer::{analyze_code, analyze_project_files, apply_quick_fix, QualityReport};
+use crate::config::{discover_config, NamingStyle};
 use crate::diagnostics::Language;
+use crate::diff::compute_line_diff;
 use crate::formatter::format_code;
 use crate::json::{parse_json, JsonValue};
 use crate::project::{
     collect_project_dir_files, collect_rust_project_dir_files, detect_project_language,
     dump_project_file_ir, dump_rust_project_file_ir, is_multifile_cpp_dir, is_multifile_rust_dir,
-    transpile_cpp_project, transpile_rust_project, ProjectAnalysis, ProjectFile,
+    transpile_cpp_project, transpile_cpp_project_with_options, transpile_rust_project,
+    transpile_rust_project_with_options, ProjectAnalysis, ProjectFile,
 };
-use crate::{dump_ir, transpile, transpile_with_options, updater, verifier, zip};
+use crate::sourcemap::{IrNodeView, SourceMapEntry};
+use crate::{dump_ir_with_nodes, ffi, transpile, transpile_with_config, updater, verifier, zip, TranspileOptions};
 pub use crate::updater::is_newer_semver;
 use std::ffi::CStr;
 use std::fs;
@@ -49,6 +53,7 @@ pub fn start_embedded_ephemeral(resource_dir: Option<PathBuf>) -> Result<u16, St
 }
 
 #[no_mangle]
+#[allow(clippy::not_unsafe_ptr_arg_deref)]
 pub extern "C" fn oxide_bridge_start_embedded_server(resource_dir: *const c_char) -> u16 {
     let dir = if resource_dir.is_null() {
         None
@@ -242,6 +247,7 @@ pub fn handle_request_bytes(raw: &[u8]) -> Vec<u8> {
             ]);
             json_response(200, obj)
         }
+        ("GET", "/api/config") => handle_get_config(),
         ("GET", "/api/check-update") => handle_check_update(),
         ("POST", "/api/install-update") => handle_install_update(body),
         ("GET", "/api/update-status") => handle_update_status(),
@@ -256,6 +262,9 @@ pub fn handle_request_bytes(raw: &[u8]) -> Vec<u8> {
         ("POST", "/api/verify-project") => handle_verify_project(body),
         ("POST", "/api/export-zip") => handle_export_zip(body),
         ("POST", "/api/dump-ir") => handle_dump_ir(body),
+        ("POST", "/api/ffi") => handle_ffi(body),
+        ("POST", "/api/apply-fix") => handle_apply_fix(body),
+        ("POST", "/api/diff") => handle_diff(body),
         ("POST", "/api/batch") => handle_batch(body),
         ("POST", "/api/pick-folder") => handle_pick_folder(body),
         ("POST", "/api/load-project-dir") => handle_load_project_dir(body),
@@ -358,6 +367,24 @@ fn quality_to_json(q: &QualityReport) -> JsonValue {
             "warnings".into(),
             JsonValue::Array(q.warnings.iter().map(|w| JsonValue::Str(w.clone())).collect()),
         ),
+        (
+            "quick_fixes".into(),
+            JsonValue::Array(
+                q.quick_fixes
+                    .iter()
+                    .map(|qf| {
+                        JsonValue::Object(vec![
+                            ("rule_id".into(), JsonValue::Str(qf.rule_id.clone())),
+                            ("line".into(), JsonValue::Number(qf.line as f64)),
+                            ("message_en".into(), JsonValue::Str(qf.message_en.clone())),
+                            ("message_tr".into(), JsonValue::Str(qf.message_tr.clone())),
+                            ("original_snippet".into(), JsonValue::Str(qf.original_snippet.clone())),
+                            ("suggested_fix".into(), JsonValue::Str(qf.suggested_fix.clone())),
+                        ])
+                    })
+                    .collect(),
+            ),
+        ),
     ])
 }
 
@@ -380,7 +407,155 @@ fn verify_to_json(rep: &verifier::VerifyReport) -> JsonValue {
             None => JsonValue::Null,
         },
     ));
+    fields.push((
+        "case_results".into(),
+        JsonValue::Array(
+            rep.case_results
+                .iter()
+                .map(|c| {
+                    JsonValue::Object(vec![
+                        ("label".into(), JsonValue::Str(c.label.clone())),
+                        ("input".into(), JsonValue::Str(c.input.clone())),
+                        ("orig_stdout".into(), JsonValue::Str(c.orig_stdout.clone())),
+                        ("target_stdout".into(), JsonValue::Str(c.target_stdout.clone())),
+                        ("orig_exit".into(), JsonValue::Number(c.orig_exit as f64)),
+                        ("target_exit".into(), JsonValue::Number(c.target_exit as f64)),
+                        ("passed".into(), JsonValue::Bool(c.passed)),
+                    ])
+                })
+                .collect(),
+        ),
+    ));
+    fields.push((
+        "sanitizer_report".into(),
+        match &rep.sanitizer_report {
+            Some(s) => JsonValue::Object(vec![
+                ("cpp_sanitizer_ran".into(), JsonValue::Bool(s.cpp_sanitizer_ran)),
+                ("cpp_sanitizer_passed".into(), JsonValue::Bool(s.cpp_sanitizer_passed)),
+                ("cpp_sanitizer_message".into(), JsonValue::Str(s.cpp_sanitizer_message.clone())),
+                ("miri_available".into(), JsonValue::Bool(s.miri_available)),
+                ("miri_ran".into(), JsonValue::Bool(s.miri_ran)),
+                ("miri_passed".into(), JsonValue::Bool(s.miri_passed)),
+                ("miri_message".into(), JsonValue::Str(s.miri_message.clone())),
+            ]),
+            None => JsonValue::Null,
+        },
+    ));
     JsonValue::Object(fields)
+}
+
+fn handle_get_config() -> Vec<u8> {
+    let (cfg, found_path) = discover_config(None);
+    let mappings: Vec<(String, JsonValue)> = cfg
+        .type_mappings
+        .iter()
+        .map(|(k, v)| (k.clone(), JsonValue::Str(v.clone())))
+        .collect();
+    let cfg_obj = JsonValue::Object(vec![
+        ("cpp_std".into(), JsonValue::Str(cfg.cpp_std)),
+        ("strict_safe_rust".into(), JsonValue::Bool(cfg.strict_safe_rust)),
+        ("naming_style".into(), JsonValue::Str(cfg.naming_style.as_str().into())),
+        (
+            "ignore_dirs".into(),
+            JsonValue::Array(cfg.ignore_dirs.into_iter().map(JsonValue::Str).collect()),
+        ),
+        ("type_mappings".into(), JsonValue::Object(mappings)),
+    ]);
+    json_response(
+        200,
+        JsonValue::Object(vec![
+            ("ok".into(), JsonValue::Bool(true)),
+            ("found".into(), JsonValue::Bool(found_path.is_some())),
+            (
+                "path".into(),
+                match found_path {
+                    Some(p) => JsonValue::Str(p.to_string_lossy().into_owned()),
+                    None => JsonValue::Null,
+                },
+            ),
+            ("config".into(), cfg_obj),
+        ]),
+    )
+}
+
+fn handle_ffi(body: &[u8]) -> Vec<u8> {
+    let json = match parse_body_json(body) {
+        Ok(v) => v,
+        Err(resp) => return resp,
+    };
+    let code = json.get_str("code").unwrap_or("");
+    let to = json.get_str("to").unwrap_or("rust").to_ascii_lowercase();
+    let lib_name = json.get_str("lib_name");
+    let guard = json.get_str("guard");
+
+    let res = if to == "c" || to == "h" || to == "cpp" {
+        ffi::generate_c_header_from_rust(code, guard)
+    } else {
+        ffi::generate_rust_ffi_from_cpp_header(code, lib_name)
+    };
+    match res {
+        Ok(out_code) => json_response(
+            200,
+            JsonValue::Object(vec![
+                ("ok".into(), JsonValue::Bool(true)),
+                ("code".into(), JsonValue::Str(out_code)),
+            ]),
+        ),
+        Err(e) => json_response(200, err_json(e.to_string())),
+    }
+}
+
+fn build_opts_from_json(json: &JsonValue) -> TranspileOptions {
+    let (cfg, _) = discover_config(None);
+    let mut opts = TranspileOptions::from(&cfg);
+    if let Some(s) = json.get_str("cpp_std") {
+        opts.cpp_std = s.to_string();
+    }
+    if let Some(c) = json.get_bool("preserve_comments") {
+        opts.emit_header_comment = c;
+    }
+    if let Some(ss) = json.get_bool("strict_safe") {
+        opts.strict_safe_rust = ss;
+    }
+    if let Some(ns) = json.get_str("naming_style").and_then(NamingStyle::from_str_name) {
+        opts.naming_style = ns;
+    }
+    opts
+}
+
+fn source_map_to_json(entries: &[SourceMapEntry]) -> JsonValue {
+    JsonValue::Array(
+        entries
+            .iter()
+            .map(|e| {
+                JsonValue::Object(vec![
+                    ("ir_id".into(), JsonValue::Str(e.ir_id.clone())),
+                    ("kind".into(), JsonValue::Str(e.kind.clone())),
+                    ("name".into(), JsonValue::Str(e.name.clone())),
+                    ("src_start_line".into(), JsonValue::Number(e.src_start_line as f64)),
+                    ("src_end_line".into(), JsonValue::Number(e.src_end_line as f64)),
+                    ("dst_start_line".into(), JsonValue::Number(e.dst_start_line as f64)),
+                    ("dst_end_line".into(), JsonValue::Number(e.dst_end_line as f64)),
+                ])
+            })
+            .collect(),
+    )
+}
+
+fn ir_nodes_to_json(nodes: &[IrNodeView]) -> JsonValue {
+    JsonValue::Array(
+        nodes
+            .iter()
+            .map(|n| {
+                JsonValue::Object(vec![
+                    ("ir_id".into(), JsonValue::Str(n.ir_id.clone())),
+                    ("kind".into(), JsonValue::Str(n.kind.clone())),
+                    ("label".into(), JsonValue::Str(n.label.clone())),
+                    ("indent".into(), JsonValue::Number(n.indent as f64)),
+                ])
+            })
+            .collect(),
+    )
 }
 
 fn handle_transpile(body: &[u8]) -> Vec<u8> {
@@ -397,12 +572,11 @@ fn handle_transpile(body: &[u8]) -> Vec<u8> {
         .get_str("to")
         .and_then(Language::from_str_name)
         .unwrap_or_else(|| from.opposite());
-    let cpp_std = json.get_str("cpp_std").unwrap_or("c++20");
-    let emit_comments = json.get_bool("preserve_comments").unwrap_or(true);
+    let opts = build_opts_from_json(&json);
     let auto_format = json.get_bool("auto_format").unwrap_or(false);
-    let strict_safe = json.get_bool("strict_safe").unwrap_or(false);
+    let strict_safe = opts.strict_safe_rust;
 
-    match transpile_with_options(code, from, to, cpp_std, emit_comments) {
+    match transpile_with_config(code, from, to, &opts) {
         Ok(res) => {
             let (final_code, formatted, format_tool) = if auto_format {
                 let fmt = format_code(&res.code, to);
@@ -427,6 +601,8 @@ fn handle_transpile(body: &[u8]) -> Vec<u8> {
                     ("format_tool".into(), JsonValue::Str(format_tool.to_string())),
                     ("stats".into(), stats),
                     ("quality".into(), quality_to_json(&quality)),
+                    ("source_map".into(), source_map_to_json(&res.source_map)),
+                    ("ir_nodes".into(), ir_nodes_to_json(&res.ir_nodes)),
                 ]),
             )
         }
@@ -448,16 +624,37 @@ fn handle_verify(body: &[u8]) -> Vec<u8> {
         .get_str("to")
         .and_then(Language::from_str_name)
         .unwrap_or_else(|| from.opposite());
-    let cpp_std = json.get_str("cpp_std").unwrap_or("c++20");
-    let emit_comments = json.get_bool("preserve_comments").unwrap_or(true);
-    let strict_safe = json.get_bool("strict_safe").unwrap_or(false);
+    let opts = build_opts_from_json(&json);
+    let strict_safe = opts.strict_safe_rust;
 
-    let res = match transpile_with_options(code, from, to, cpp_std, emit_comments) {
+    let res = match transpile_with_config(code, from, to, &opts) {
         Ok(r) => r,
         Err(e) => return json_response(200, err_json(e.to_string())),
     };
 
-    let rep = verifier::verify_equivalence_with_std(code, from, &res.code, to, Some(cpp_std));
+    let fuzz_bounds = json.get_bool("fuzz_bounds").unwrap_or(false);
+    let sanitizers = json.get_bool("sanitizers").unwrap_or(false);
+    let mut inputs = Vec::new();
+    if let Some(arr) = json.get_array("inputs") {
+        for (idx, item) in arr.iter().enumerate() {
+            if let JsonValue::Str(s) = item {
+                inputs.push((format!("case:{}", idx + 1), format!("{}\n", s)));
+            }
+        }
+    } else if let Some(raw_in) = json.get_str("inputs") {
+        if !raw_in.trim().is_empty() {
+            for (idx, line) in raw_in.lines().enumerate() {
+                inputs.push((format!("line:{}", idx + 1), format!("{}\n", line)));
+            }
+        }
+    }
+    let vopts = verifier::VerifyOptions {
+        cpp_std: Some(opts.cpp_std.clone()),
+        inputs,
+        fuzz_bounds,
+        sanitizers,
+    };
+    let rep = verifier::verify_equivalence_with_options(code, from, &res.code, to, &vopts);
     let quality = analyze_code(&res.code, to, strict_safe);
     let stats = JsonValue::Object(vec![
         ("parse_us".into(), JsonValue::Number(res.stats.parse_us as f64)),
@@ -477,6 +674,133 @@ fn handle_verify(body: &[u8]) -> Vec<u8> {
             ("quality".into(), quality_to_json(&quality)),
         ]),
     )
+}
+
+fn handle_diff(body: &[u8]) -> Vec<u8> {
+    let json = match parse_body_json(body) {
+        Ok(v) => v,
+        Err(resp) => return resp,
+    };
+    let code = json.get_str("code").unwrap_or("");
+    let from = json
+        .get_str("from")
+        .and_then(Language::from_str_name)
+        .unwrap_or(Language::Cpp);
+    let to = json
+        .get_str("to")
+        .and_then(Language::from_str_name)
+        .unwrap_or_else(|| from.opposite());
+
+    let mut opts_a = TranspileOptions::default();
+    if let Some(ca) = json.get("config_a") {
+        if let Some(s) = ca.get_str("cpp_std") {
+            opts_a.cpp_std = s.to_string();
+        }
+        if let Some(ss) = ca.get_bool("strict_safe") {
+            opts_a.strict_safe_rust = ss;
+        }
+        if let Some(ns) = ca.get_str("naming_style").and_then(NamingStyle::from_str_name) {
+            opts_a.naming_style = ns;
+        }
+    }
+
+    let mut opts_b = TranspileOptions::default();
+    if let Some(cb) = json.get("config_b") {
+        if let Some(s) = cb.get_str("cpp_std") {
+            opts_b.cpp_std = s.to_string();
+        }
+        if let Some(ss) = cb.get_bool("strict_safe") {
+            opts_b.strict_safe_rust = ss;
+        }
+        if let Some(ns) = cb.get_str("naming_style").and_then(NamingStyle::from_str_name) {
+            opts_b.naming_style = ns;
+        }
+    }
+
+    let left_res = match transpile_with_config(code, from, to, &opts_a) {
+        Ok(r) => r,
+        Err(e) => return json_response(200, err_json(e.to_string())),
+    };
+    let right_res = match transpile_with_config(code, from, to, &opts_b) {
+        Ok(r) => r,
+        Err(e) => return json_response(200, err_json(e.to_string())),
+    };
+
+    let left_quality = analyze_code(&left_res.code, to, opts_a.strict_safe_rust);
+    let right_quality = analyze_code(&right_res.code, to, opts_b.strict_safe_rust);
+    let (lines, summary) = compute_line_diff(&left_res.code, &right_res.code);
+
+    let diff_json = JsonValue::Array(
+        lines
+            .into_iter()
+            .map(|dl| {
+                JsonValue::Object(vec![
+                    ("tag".into(), JsonValue::Str(dl.tag.as_str().into())),
+                    (
+                        "left_line".into(),
+                        dl.left_line.map(|n| JsonValue::Number(n as f64)).unwrap_or(JsonValue::Null),
+                    ),
+                    (
+                        "right_line".into(),
+                        dl.right_line.map(|n| JsonValue::Number(n as f64)).unwrap_or(JsonValue::Null),
+                    ),
+                    ("left_text".into(), JsonValue::Str(dl.left_text)),
+                    ("right_text".into(), JsonValue::Str(dl.right_text)),
+                ])
+            })
+            .collect(),
+    );
+
+    json_response(
+        200,
+        JsonValue::Object(vec![
+            ("ok".into(), JsonValue::Bool(true)),
+            ("left_code".into(), JsonValue::Str(left_res.code)),
+            ("right_code".into(), JsonValue::Str(right_res.code)),
+            ("left_quality".into(), quality_to_json(&left_quality)),
+            ("right_quality".into(), quality_to_json(&right_quality)),
+            ("diff_lines".into(), diff_json),
+            (
+                "stats".into(),
+                JsonValue::Object(vec![
+                    ("added".into(), JsonValue::Number(summary.added as f64)),
+                    ("removed".into(), JsonValue::Number(summary.removed as f64)),
+                    ("unchanged".into(), JsonValue::Number(summary.unchanged as f64)),
+                ]),
+            ),
+        ]),
+    )
+}
+
+fn handle_apply_fix(body: &[u8]) -> Vec<u8> {
+    let json = match parse_body_json(body) {
+        Ok(v) => v,
+        Err(resp) => return resp,
+    };
+    let code = json.get_str("code").unwrap_or("");
+    let line = json.get_number("line").unwrap_or(0.0) as usize;
+    let orig = json.get_str("original_snippet").unwrap_or("");
+    let fix = json.get_str("suggested_fix").unwrap_or("");
+    let lang = json
+        .get_str("lang")
+        .and_then(Language::from_str_name)
+        .unwrap_or(Language::Rust);
+    let strict_safe = json.get_bool("strict_safe").unwrap_or(false);
+
+    match apply_quick_fix(code, line, orig, fix) {
+        Ok(updated) => {
+            let quality = analyze_code(&updated, lang, strict_safe);
+            json_response(
+                200,
+                JsonValue::Object(vec![
+                    ("ok".into(), JsonValue::Bool(true)),
+                    ("code".into(), JsonValue::Str(updated)),
+                    ("quality".into(), quality_to_json(&quality)),
+                ]),
+            )
+        }
+        Err(e) => json_response(200, err_json(e)),
+    }
 }
 
 fn handle_format(body: &[u8]) -> Vec<u8> {
@@ -646,12 +970,13 @@ fn handle_dump_ir(body: &[u8]) -> Vec<u8> {
         .and_then(Language::from_str_name)
         .unwrap_or(Language::Cpp);
 
-    match dump_ir(code, from) {
-        Ok(ir) => json_response(
+    match dump_ir_with_nodes(code, from) {
+        Ok((ir, nodes)) => json_response(
             200,
             JsonValue::Object(vec![
                 ("ok".into(), JsonValue::Bool(true)),
                 ("ir".into(), JsonValue::Str(ir)),
+                ("ir_nodes".into(), ir_nodes_to_json(&nodes)),
             ]),
         ),
         Err(e) => json_response(200, err_json(e.to_string())),
@@ -1522,12 +1847,74 @@ fn analysis_to_json(a: &ProjectAnalysis) -> JsonValue {
         .iter()
         .map(|s| JsonValue::Str(s.clone()))
         .collect();
+
+    // Build interactive dependency graph payload (nodes + edges with cycle flags)
+    let mut cycle_edges: std::collections::HashSet<(String, String)> =
+        std::collections::HashSet::new();
+    let mut cycle_nodes: std::collections::HashSet<String> = std::collections::HashSet::new();
+    for cyc in &a.circular_deps {
+        for n in cyc {
+            cycle_nodes.insert(n.clone());
+        }
+        for w in cyc.windows(2) {
+            cycle_edges.insert((w[0].clone(), w[1].clone()));
+        }
+    }
+    let mut node_set: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+    for e in &a.includes {
+        node_set.insert(e.from.clone());
+        node_set.insert(e.to.clone());
+    }
+    for (f, _) in &a.header_guards {
+        node_set.insert(f.clone());
+    }
+    let graph_nodes: Vec<JsonValue> = node_set
+        .iter()
+        .map(|id| {
+            let kind = if id.ends_with(".h") || id.ends_with(".hpp") {
+                "header"
+            } else if id.ends_with(".rs") {
+                "rust"
+            } else {
+                "source"
+            };
+            let deps_count = a.includes.iter().filter(|e| &e.from == id).count();
+            JsonValue::Object(vec![
+                ("id".into(), JsonValue::Str(id.clone())),
+                (
+                    "label".into(),
+                    JsonValue::Str(id.rsplit('/').next().unwrap_or(id).to_string()),
+                ),
+                ("kind".into(), JsonValue::Str(kind.into())),
+                ("in_cycle".into(), JsonValue::Bool(cycle_nodes.contains(id))),
+                ("deps".into(), JsonValue::Number(deps_count as f64)),
+            ])
+        })
+        .collect();
+    let graph_edges: Vec<JsonValue> = a
+        .includes
+        .iter()
+        .map(|e| {
+            let is_cyc = cycle_edges.contains(&(e.from.clone(), e.to.clone()));
+            JsonValue::Object(vec![
+                ("from".into(), JsonValue::Str(e.from.clone())),
+                ("to".into(), JsonValue::Str(e.to.clone())),
+                ("is_cycle".into(), JsonValue::Bool(is_cyc)),
+            ])
+        })
+        .collect();
+    let graph_obj = JsonValue::Object(vec![
+        ("nodes".into(), JsonValue::Array(graph_nodes)),
+        ("edges".into(), JsonValue::Array(graph_edges)),
+    ]);
+
     JsonValue::Object(vec![
         ("includes".into(), JsonValue::Array(includes)),
         ("circular_deps".into(), JsonValue::Array(cycles)),
         ("header_guards".into(), JsonValue::Array(guards)),
         ("forward_decls".into(), JsonValue::Array(fdecls)),
         ("modules".into(), JsonValue::Array(mods)),
+        ("graph".into(), graph_obj),
     ])
 }
 
@@ -1544,14 +1931,13 @@ fn handle_transpile_project(body: &[u8]) -> Vec<u8> {
         .or_else(|| detect_project_language(&files))
         .unwrap_or(Language::Cpp);
     let to = from.opposite();
-    let cpp_std = json.get_str("cpp_std").unwrap_or("c++20");
-    let emit_comments = json.get_bool("preserve_comments").unwrap_or(true);
+    let opts = build_opts_from_json(&json);
     let auto_format = json.get_bool("auto_format").unwrap_or(false);
-    let strict_safe = json.get_bool("strict_safe").unwrap_or(false);
+    let strict_safe = opts.strict_safe_rust;
 
     let res = match from {
-        Language::Cpp => transpile_cpp_project(project_name, &files),
-        Language::Rust => transpile_rust_project(project_name, &files, cpp_std, emit_comments),
+        Language::Cpp => transpile_cpp_project_with_options(project_name, &files, &opts),
+        Language::Rust => transpile_rust_project_with_options(project_name, &files, &opts),
     };
 
     match res {
@@ -1601,13 +1987,12 @@ fn handle_verify_project(body: &[u8]) -> Vec<u8> {
         .or_else(|| detect_project_language(&files))
         .unwrap_or(Language::Cpp);
     let to = from.opposite();
-    let cpp_std = json.get_str("cpp_std").unwrap_or("c++20");
-    let emit_comments = json.get_bool("preserve_comments").unwrap_or(true);
-    let strict_safe = json.get_bool("strict_safe").unwrap_or(false);
+    let opts = build_opts_from_json(&json);
+    let strict_safe = opts.strict_safe_rust;
 
     let res = match from {
-        Language::Cpp => transpile_cpp_project(project_name, &files),
-        Language::Rust => transpile_rust_project(project_name, &files, cpp_std, emit_comments),
+        Language::Cpp => transpile_cpp_project_with_options(project_name, &files, &opts),
+        Language::Rust => transpile_rust_project_with_options(project_name, &files, &opts),
     };
     let res = match res {
         Ok(r) => r,
@@ -1616,10 +2001,10 @@ fn handle_verify_project(body: &[u8]) -> Vec<u8> {
 
     let rep = match from {
         Language::Cpp => {
-            verifier::verify_cpp_project_equivalence_with_std(&files, &res.files, Some(cpp_std))
+            verifier::verify_cpp_project_equivalence_with_std(&files, &res.files, Some(&opts.cpp_std))
         }
         Language::Rust => {
-            verifier::verify_rust_project_equivalence(&files, &res.files, Some(cpp_std))
+            verifier::verify_rust_project_equivalence(&files, &res.files, Some(&opts.cpp_std))
         }
     };
     let quality = analyze_project_files(&res.files, to, strict_safe);

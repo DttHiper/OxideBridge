@@ -265,6 +265,8 @@ pub fn lower_cpp_for_rust_with_structs(
                     is_static: false,
                     is_inline: false,
                     is_extern: false,
+                    is_test: false,
+                    test_suite: None,
                 },
             );
         } else {

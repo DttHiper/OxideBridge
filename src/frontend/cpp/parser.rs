@@ -213,6 +213,8 @@ impl Parser {
                                         is_static: false,
                                         is_inline: false,
                                         is_extern: false,
+                                        is_test: false,
+                                        test_suite: None,
                                     }],
                                 }));
                             }
@@ -481,6 +483,7 @@ impl Parser {
             is_generator: false,
             generator_yield_ty: None,
             is_forward_decl: false,
+            is_repr_c: false,
         })
     }
 
@@ -632,6 +635,7 @@ impl Parser {
                     is_generator: false,
                     generator_yield_ty: None,
                     is_forward_decl: true,
+                    is_repr_c: false,
                 },
                 Vec::new(),
             ));
@@ -785,6 +789,8 @@ impl Parser {
                     is_static: false,
                     is_inline: false,
                     is_extern: false,
+                    is_test: false,
+                    test_suite: None,
                 });
                 continue;
             }
@@ -868,6 +874,8 @@ impl Parser {
                             is_static,
                             is_inline: false,
                             is_extern: true,
+                            is_test: false,
+                            test_suite: None,
                         });
                     }
                     continue;
@@ -901,6 +909,8 @@ impl Parser {
                     is_static,
                     is_inline: false,
                     is_extern: false,
+                    is_test: false,
+                    test_suite: None,
                 });
             } else {
                 if self.eat(&TokenKind::LBracket) {
@@ -954,6 +964,7 @@ impl Parser {
                 is_generator,
                 generator_yield_ty,
                 is_forward_decl: false,
+            is_repr_c: false,
             },
             methods,
         ))
@@ -1006,6 +1017,8 @@ impl Parser {
                     is_static: false,
                     is_inline: false,
                     is_extern: true,
+                    is_test: false,
+                    test_suite: None,
                 }));
             }
             return Ok(None);
@@ -1098,6 +1111,8 @@ impl Parser {
             is_static: false,
             is_inline: false,
             is_extern: false,
+            is_test: false,
+            test_suite: None,
         }))
     }
 
@@ -1122,7 +1137,7 @@ impl Parser {
         }
         self.expect(&TokenKind::RBrace, "Expected '}' after enum")?;
         let _ = self.eat(&TokenKind::Semi);
-        Ok(EnumDef { name, variants })
+        Ok(EnumDef { name, variants, is_repr_c: false })
     }
 
     fn parse_free_item(
@@ -1142,6 +1157,76 @@ impl Parser {
                 is_extern = true;
             } else {
                 break;
+            }
+        }
+
+        if let TokenKind::Ident(macro_name) = self.peek_kind().clone() {
+            if matches!(macro_name.as_str(), "TEST" | "TEST_F" | "TEST_CASE")
+                && matches!(self.peek_at(1), TokenKind::LParen)
+            {
+                self.advance();
+                self.expect(&TokenKind::LParen, "Expected '('")?;
+                let (suite, raw_name) = if macro_name == "TEST_CASE" {
+                    let desc = match self.peek_kind().clone() {
+                        TokenKind::StringLit(s) => {
+                            self.advance();
+                            s
+                        }
+                        _ => self.expect_ident("Expected test case description")?,
+                    };
+                    if self.eat(&TokenKind::Comma) {
+                        while !self.check(&TokenKind::RParen) && !self.check(&TokenKind::Eof) {
+                            self.advance();
+                        }
+                    }
+                    ("Catch2".to_string(), desc)
+                } else {
+                    let suite = self.expect_ident("Expected test suite name")?;
+                    self.expect(&TokenKind::Comma, "Expected ',' in TEST(Suite, Name)")?;
+                    let tname = self.expect_ident("Expected test name")?;
+                    (suite, tname)
+                };
+                self.expect(&TokenKind::RParen, "Expected ')'")?;
+                let body = self.parse_block()?;
+                let mut clean_name: String = raw_name
+                    .chars()
+                    .map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '_' })
+                    .collect();
+                while clean_name.contains("__") {
+                    clean_name = clean_name.replace("__", "_");
+                }
+                let clean_name = clean_name.trim_matches('_').to_string();
+                let fn_name = if clean_name.is_empty() {
+                    "test_case".to_string()
+                } else if clean_name.starts_with(|c: char| c.is_ascii_digit()) {
+                    format!("test_{}", clean_name)
+                } else {
+                    clean_name
+                };
+                return Ok(Some(Item::Function(FunctionDef {
+                    name: fn_name,
+                    receiver: Receiver::None,
+                    params: Vec::new(),
+                    return_type: Type::Void,
+                    body,
+                    is_pub: false,
+                    is_const_method: false,
+                    is_constructor: false,
+                    is_move_ctor: false,
+                    is_virtual: false,
+                    is_override: false,
+                    template_params: Vec::new(),
+                    is_variadic: false,
+                    is_c_variadic: false,
+                    is_coroutine: false,
+                    operator_op: None,
+                    conv_target: None,
+                    is_static: false,
+                    is_inline: false,
+                    is_extern: false,
+                    is_test: true,
+                    test_suite: Some(suite),
+                })));
             }
         }
         let return_type = self.parse_type()?;
@@ -1206,6 +1291,8 @@ impl Parser {
                     is_static: false,
                     is_inline,
                     is_extern,
+                    is_test: false,
+                    test_suite: None,
                 }],
             })));
         }
@@ -1251,6 +1338,8 @@ impl Parser {
             is_static,
             is_inline,
             is_extern,
+            is_test: false,
+            test_suite: None,
         })))
     }
 
@@ -1383,6 +1472,12 @@ impl Parser {
                                 | "thread"
                                 | "lock_guard"
                                 | "unique_lock"
+                                | "atomic"
+                                | "atomic_int"
+                                | "atomic_bool"
+                                | "atomic_size_t"
+                                | "atomic_int64_t"
+                                | "atomic_uint64_t"
                                 | "function"
                                 | "unique_ptr"
                                 | "shared_ptr"
@@ -1594,6 +1689,7 @@ impl Parser {
                         "optional" if args.len() == 1 => Type::Option(Box::new(args.remove(0))),
                         "unique_ptr" if args.len() == 1 => Type::UniquePtr(Box::new(args.remove(0))),
                         "shared_ptr" if args.len() == 1 => Type::SharedPtr(Box::new(args.remove(0))),
+                        "atomic" if args.len() == 1 => Type::Atomic(Box::new(args.remove(0))),
                         "lock_guard" | "unique_lock" => Type::Named(name),
                         "unordered_map" if args.len() == 2 => {
                             let v = args.pop().unwrap();
@@ -1616,6 +1712,11 @@ impl Parser {
                         "mutex" => Type::Mutex,
                         "condition_variable" => Type::CondVar,
                         "thread" => Type::Thread,
+                        "atomic_int" => Type::Atomic(Box::new(Type::I32)),
+                        "atomic_bool" => Type::Atomic(Box::new(Type::Bool)),
+                        "atomic_size_t" => Type::Atomic(Box::new(Type::USize)),
+                        "atomic_int64_t" => Type::Atomic(Box::new(Type::I64)),
+                        "atomic_uint64_t" => Type::Atomic(Box::new(Type::U64)),
                         _ => Type::Named(name),
                     }
                 }
@@ -1906,7 +2007,43 @@ impl Parser {
                             })
                         }
                     }
-                    Type::Thread => args.into_iter().next(),
+                    Type::Atomic(_) => args.into_iter().next(),
+                    Type::Thread => {
+                        if args.len() == 1 {
+                            let first = args.into_iter().next().unwrap();
+                            match first {
+                                Expr::Lambda { .. } => Some(first),
+                                other => Some(Expr::Lambda {
+                                    default_capture: CaptureDefault::ByValue,
+                                    captures: Vec::new(),
+                                    params: Vec::new(),
+                                    return_type: Type::Void,
+                                    is_mutable: false,
+                                    body: vec![Stmt::ExprStmt(Expr::Call {
+                                        func: Box::new(other),
+                                        args: Vec::new(),
+                                    })],
+                                }),
+                            }
+                        } else if args.len() > 1 {
+                            let mut it = args.into_iter();
+                            let fn_expr = it.next().unwrap();
+                            let call_args: Vec<Expr> = it.collect();
+                            Some(Expr::Lambda {
+                                default_capture: CaptureDefault::ByValue,
+                                captures: Vec::new(),
+                                params: Vec::new(),
+                                return_type: Type::Void,
+                                is_mutable: false,
+                                body: vec![Stmt::ExprStmt(Expr::Call {
+                                    func: Box::new(fn_expr),
+                                    args: call_args,
+                                })],
+                            })
+                        } else {
+                            None
+                        }
+                    }
                     Type::Named(tname) => Some(Expr::StaticCall {
                         ty: tname.clone(),
                         method: "new".to_string(),
@@ -2508,6 +2645,38 @@ impl Parser {
                 value: rhs,
             })
         } else {
+            if let Expr::Call { ref func, ref args } = lhs {
+                if let Expr::Ident(ref mname) = **func {
+                    match (mname.as_str(), args.len()) {
+                        ("EXPECT_EQ" | "ASSERT_EQ", 2) => {
+                            return Ok(Stmt::AssertEq {
+                                left: args[0].clone(),
+                                right: args[1].clone(),
+                            });
+                        }
+                        ("EXPECT_NE" | "ASSERT_NE", 2) => {
+                            return Ok(Stmt::AssertNe {
+                                left: args[0].clone(),
+                                right: args[1].clone(),
+                            });
+                        }
+                        ("EXPECT_TRUE" | "ASSERT_TRUE" | "REQUIRE" | "CHECK", 1) => {
+                            return Ok(Stmt::Assert {
+                                cond: args[0].clone(),
+                            });
+                        }
+                        ("EXPECT_FALSE" | "ASSERT_FALSE" | "REQUIRE_FALSE", 1) => {
+                            return Ok(Stmt::Assert {
+                                cond: Expr::Unary {
+                                    op: UnaryOp::Not,
+                                    operand: Box::new(args[0].clone()),
+                                },
+                            });
+                        }
+                        _ => {}
+                    }
+                }
+            }
             Ok(Stmt::ExprStmt(lhs))
         }
     }
