@@ -170,7 +170,7 @@ extern uint16_t oxide_bridge_start_embedded_server(const char *resource_dir);
                 [panel setDirectoryURL:[NSURL fileURLWithPath:initialDir isDirectory:YES]];
             }
         }
-        __weak typeof(self) weakSelf = self;
+        WKWebView *targetWebView = self.webView;
         [panel beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse result) {
             NSString *argJson = @"null";
             if (result == NSModalResponseOK && panel.URL != nil) {
@@ -183,7 +183,7 @@ extern uint16_t oxide_bridge_start_embedded_server(const char *resource_dir);
                 }
             }
             NSString *js = [NSString stringWithFormat:@"window.__oxideResolveFolderPick && window.__oxideResolveFolderPick(%@, %@);", reqId, argJson];
-            [weakSelf.webView evaluateJavaScript:js completionHandler:nil];
+            [targetWebView evaluateJavaScript:js completionHandler:nil];
         }];
     } else if ([message.name isEqualToString:@"openUrl"]) {
         NSString *urlStr = [dict[@"url"] isKindOfClass:[NSString class]] ? dict[@"url"] : @"";
@@ -274,6 +274,8 @@ completionHandler:(void (^)(NSArray<NSURL *> * _Nullable))completionHandler {
 @end
 
 int main(int argc, const char * argv[]) {
+    (void)argc;
+    (void)argv;
     @autoreleasepool {
         NSApplication *app = [NSApplication sharedApplication];
         [app setActivationPolicy:NSApplicationActivationPolicyRegular];
