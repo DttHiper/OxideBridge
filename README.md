@@ -4,23 +4,28 @@
 
 **OxideBridge** is a fast, zero-dependency (pure Rust `std`), bidirectional (**C++20 ↔ Rust**) source-to-source transpiler and desktop studio application.
 
-In addition to single-file **C++ ↔ Rust** transpilation, it analyzes multi-file (`.h`, `.hpp`, `.cpp`) C++ projects and folder trees—including circular header dependencies—and emits a compilable, modular **Rust Cargo crate** (`Cargo.toml`, `src/main.rs`, `src/common.rs`, `src/<module>.rs`).
+In addition to single-file **C++ ↔ Rust** transpilation, it supports **bidirectional multi-file project transpilation**: analyzing multi-file (`.h`, `.hpp`, `.cpp`) C++ projects—including circular header dependencies—to emit a compilable **Rust Cargo crate** (`Cargo.toml`, `src/main.rs`, `src/common.rs`, `src/<module>.rs`), and converting multi-file **Rust Cargo projects** into a modular **CMake C++17/20/23 project** (`CMakeLists.txt`, `include/oxide_common.h`, `include/oxide_mods/<module>.h`, `src/<module>.cpp`).
 
 ---
 
 ## Features
 
 - **Zero External Dependencies**: The transpiler engine, embedded HTTP/JSON server, and PKZIP archiver are written purely in the Rust standard library (`std`).
-- **Bidirectional Transpilation (C++20 ↔ Rust)**:
+- **Bidirectional Transpilation (C++ ↔ Rust)**:
   - **C++20 → Rust**: Classes, inheritance, `virtual`/`override`, CRTP templates, operator overloading, smart pointers (`unique_ptr`, `shared_ptr`), lambdas, STL containers & algorithms (`vector`, `map`, `set`, `unordered_set`, `deque`, `stack`, `priority_queue`, `optional`, `variant`, `tuple`, `ostringstream`), coroutines (`co_yield`), C variadic arguments, and automatic `mut` inference.
-  - **Rust → C++20**: `Result<T, E>` & `?` error propagation, recursive `Box<T>` types, generic `struct`/`impl`/`fn` templates, closures & `fn(...)` pointers, `BTreeSet` / `HashSet` / `VecDeque` / `BinaryHeap` / `BTreeMap`, `struct` enum variants, `match` guards, range patterns, wrapping bitwise ops, and `type` aliases.
-- **Multi-File C++ → Rust Crate**:
-  - Local `#include "..."` graph resolution, `#ifndef` / `#pragma once` guards, forward declarations, and circular dependency handling (`entity.h` ↔ `scene.h`).
-  - Splits each `.cpp` unit into its own Rust module, isolates `static` functions, gathers `extern` globals & `inline` helpers into `src/common.rs`, and exports as a one-click **ZIP** archive.
-- **Automatic Equivalence Verification (`--verify`)**: Compiles both source and target code with `clang++`/`g++` and `rustc`, then compares `stdout` outputs.
+  - **Rust → C++17 / C++20 / C++23**: `Result<T, E>` & `?` error propagation, recursive `Box<T>` types, generic `struct`/`impl`/`fn` templates, closures & `fn(...)` pointers, `BTreeSet` / `HashSet` / `VecDeque` / `BinaryHeap` / `BTreeMap`, `struct` enum variants, `match` guards, range patterns, wrapping bitwise ops, and `type` aliases (with configurable target C++ standard).
+- **Bidirectional Multi-File Projects**:
+  - **C++ → Rust Crate**: Local `#include "..."` graph resolution, `#ifndef` / `#pragma once` guards, forward declarations, and circular dependency handling (`entity.h` ↔ `scene.h`). Splits each `.cpp` unit into its own Rust module, isolates `static` functions, and gathers `extern` globals & `inline` helpers into `src/common.rs`.
+  - **Rust → CMake C++ Project**: Parses multi-file Rust crates (`Cargo.toml`, `src/*.rs`), resolves `mod` / `use` dependencies, and generates `CMakeLists.txt`, `include/oxide_common.h`, `include/oxide_mods/<module>.h`, and `src/<module>.cpp`.
+  - Both directions support folder selection, drag-and-drop, and one-click **ZIP** export.
+- **Automatic Equivalence Verification & Benchmarking (`--verify`)**: Compiles both source and target code with `clang++`/`g++` and `rustc`, compares `stdout` outputs, and benchmarks compile time, runtime execution (`µs`), and binary size.
+- **Code Quality Scoring & Formatting**:
+  - **Safety & Modernity Analyzer**: Computes a `A+`–`D` quality grade for generated code—tracking `unsafe` blocks, raw pointers, and `.clone()` calls for Rust (with an optional **Strict Safe Rust** mode), and modern constructs vs. raw allocations for C++.
+  - **Code Formatting**: Integrates with `rustfmt` and `clang-format` (manual or auto-format on transpile).
+- **Watch Mode (`watch`)**: Monitors a file or directory for changes and automatically re-transpiles (and optionally re-verifies) on save.
 - **macOS & Windows Desktop Studio (EN / TR)**:
   - Native `OxideBridge.app` / `OxideBridge.dmg` for macOS and portable `OxideBridge.exe` / `OxideBridge-Windows-x64.zip` for Windows (x64).
-  - Split syntax-highlighted editor, Single/Multi-File mode, drag-and-drop, IR Inspector, Batch Transpiler, Dark/Light theme, and **English / Turkish** UI language switcher (English by default).
+  - Split syntax-highlighted editor with **Live Mode**, Single/Multi-File mode, drag-and-drop, **IR Inspector**, **Batch Transpiler**, telemetry bar (parse/passes/codegen timings & IR item count), **Settings drawer**, Dark/Light theme, **English / Turkish** UI language switcher (English by default), and a built-in **Update Checker & In-App Updater** via GitHub Releases.
 
 ---
 
@@ -28,8 +33,8 @@ In addition to single-file **C++ ↔ Rust** transpilation, it analyzes multi-fil
 
 ```text
 C++ Source (.h/.hpp/.cpp) ──▶ [Preprocessor, Lexer & Parser] ──┐
-                                                                ├──▶ [Shared IR + Analysis Passes] ──┬──▶ [Rust Codegen]  ──▶ .rs / Crate
-Rust Source (.rs)         ──▶ [Rust Lexer & Parser]          ──┘                                     └──▶ [C++20 Codegen] ──▶ .cpp
+                                                                ├──▶ [Shared IR + Analysis Passes] ──┬──▶ [Rust Codegen]  ──▶ .rs / Cargo Crate
+Rust Source (.rs)         ──▶ [Rust Lexer & Parser]          ──┘                                     └──▶ [C++ Codegen]   ──▶ .cpp / CMake Project
 ```
 
 ---
@@ -118,15 +123,21 @@ To package directly on Windows (PowerShell):
 ### Command-Line Interface (CLI)
 
 ```bash
-# C++ -> Rust
-./target/release/oxide-bridge transpile examples/cpp_to_rust/01_basics_and_math.cpp -o out.rs
+# C++ -> Rust (with timing stats)
+./target/release/oxide-bridge transpile examples/cpp_to_rust/01_basics_and_math.cpp -o out.rs --stats
 
 # Rust -> C++20 with automatic compile & stdout verification
 ./target/release/oxide-bridge transpile examples/rust_to_cpp/01_basics_and_math.rs -o out.cpp --verify
 
-# Batch directory transpilation
-./target/release/oxide-bridge batch examples/rust_to_cpp generated/cpp --to cpp --verify
+# Standalone equivalence verification
+./target/release/oxide-bridge verify examples/rust_to_cpp/01_basics_and_math.rs
+
+# Batch directory transpilation (supports --cpp-std c++17|c++20|c++23)
+./target/release/oxide-bridge batch examples/rust_to_cpp generated/cpp --to cpp --cpp-std c++20 --verify
 ./target/release/oxide-bridge batch examples/cpp_to_rust generated/rust --to rust --verify
+
+# Watch a file or directory and auto-transpile on changes
+./target/release/oxide-bridge watch examples/cpp_to_rust/01_basics_and_math.cpp out.rs --to rust --verify
 
 # Inspect Intermediate Representation (IR)
 ./target/release/oxide-bridge dump-ir examples/cpp_to_rust/01_basics_and_math.cpp
@@ -142,12 +153,12 @@ OxideBridge/
 ├── build.rs                    # Windows icon & version resource embedding
 ├── Makefile                    # Build, test, UI, and packaging targets
 ├── .github/workflows/          # Automated macOS & Windows GitHub Release workflow
-├── src/                        # Transpiler engine, IR, passes, server, and verifier
+├── src/                        # Transpiler engine, IR, passes, analyzer, formatter, updater, server, and verifier
 ├── ui/                         # Embedded web studio UI (EN / TR)
 ├── desktop/
 │   ├── macos/                  # macOS WKWebView app & DMG scripts
 │   └── windows/                # Windows x64 desktop app & ZIP scripts
-├── examples/                   # Single-file, STL, stress, and multi-file example projects
+├── examples/                   # Single-file, STL, edge-case, stress-test (v1–v3), and multi-file C++/Rust projects
 ├── tests/                      # Integration & E2E verification tests
 └── scripts/                    # Python E2E verification suite
 ```
