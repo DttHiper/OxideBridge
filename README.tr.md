@@ -35,8 +35,10 @@ Tek dosya **C++ ↔ Rust** çevirisinin yanı sıra **çift yönlü çoklu dosya
 - **Kalite Puanlama, Quick-Fix ve Biçimlendirme**:
   - **Güvenlik ve Modernlik Analizörü**: `A+`–`D` kalite puanının yanında gereksiz `.clone()`, ham işaretçi döngüleri ve `unsafe` blokları için tek tıkla uygulanabilir **Quick-Fix** önerileri sunar.
   - **Kod Biçimlendirme**: Sistemde mevcutsa `rustfmt` ve `clang-format` ile tek tıkla veya otomatik biçimlendirme yapar.
-- **Etkileşimli Stüdyo**:
-  - **Çift Panelli Stüdyo**: Canlı Mod, Tek/Çoklu Dosya modu, **Satır Eşleme (Source Map)** ile çift yönlü vurgulama (`Kaynak ↔ Hedef ↔ IR İnceleyici`), **Açıklama Modu (Explain)** (hedef satırlarda `&str`, `Result`, `Arc<Mutex<T>>` gibi kararları EN/TR baloncuklarla açıklar), **Denetim (Audit)** sekmesi, **Kıyaslama ve Örnek Gezgini** (C++ vs Rust derleme süresi, çalışma süresi ve ikili boyutu saf SVG yatay çubuk grafiklerle kıyaslar), saf SVG **Etkileşimli Bağımlılık Grafiği** (döngüsel bağımlılık vurgulu), **Ayarlar Arası Diff** görünümü, Koyu/Açık tema, **İngilizce / Türkçe** arayüz ve GitHub Releases güncelleyici.
+- **Etkileşimli Stüdyo (v1.5.0 — Kinetic Forge & Bridge Studio)**:
+  - **Komut Rayı ve Çift Kutuplu Atmosfer**: Manyetik kayan göstergeli dikey simge rayı, C++ Kobalt ↔ Rust Bakır dinamik ortam ışığı, `⌘K` **Komut Paleti**, yandan açılır Ayarlar çekmecesi ve **Pipeline Spark-Bar** mikrosaniye telemetrisi.
+  - **Yeniden Boyutlandırılabilir Kinetik Köprü Omurgası**: Sürüklenebilir bölünmüş paneller, canlı çeviri darbe dalgası, yüzen dil değiştirme küresi ve Satır Eşleme (Source Map) hizalama işareti (`Kaynak ↔ Hedef ↔ IR İnceleyici`).
+  - **Tam Stüdyo Araçları**: Canlı Mod, Tek/Çoklu Dosya modu, **Açıklama Modu (Explain)** (EN/TR baloncuklar), **Denetim (Audit)** sekmesi, **Kıyaslama ve Örnek Gezgini** (hızlanma/boyut oranlı saf SVG yatay çubuk grafikler), eğrisel Bézier **Etkileşimli Bağımlılık Grafiği**, **Ayarlar Arası Diff**, Koyu/Açık tema, **İngilizce / Türkçe** arayüz ve GitHub Releases güncelleyici.
 
 ---
 
@@ -177,12 +179,12 @@ cat examples/cpp_to_rust/01_basics_and_math.cpp | ./target/release/oxide-bridge 
 
 ```text
 OxideBridge/
-├── Cargo.toml                  # Paket ve ikili dosya tanımları (v1.4.5)
+├── Cargo.toml                  # Paket ve ikili dosya tanımları (v1.5.0)
 ├── build.rs                    # Windows simge ve sürüm kaynağı gömme
 ├── Makefile                    # Derleme, test ve paketleme hedefleri
 ├── .github/workflows/          # Release iş akışı (macOS & Windows)
 ├── src/                        # Motor, IR, geçişler (exceptions, lifetimes), build_meta, auto_heal, audit, hybrid, git_diff, explain, sunucu, doğrulayıcı
-├── ui/                         # Gömülü web arayüzü (EN / TR, Denetim, Açıklama, Kıyaslama Gezgini)
+├── ui/                         # Kinetic Forge & Bridge Stüdyo arayüzü (EN / TR, ⌘K Komut Paleti, Denetim, Açıklama, Kıyaslama Gezgini)
 ├── packaging/                  # Homebrew, Scoop ve Winget manifestleri
 ├── desktop/
 │   ├── macos/                  # macOS WKWebView uygulaması ve DMG betikleri

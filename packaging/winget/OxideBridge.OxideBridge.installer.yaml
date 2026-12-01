@@ -1,5 +1,5 @@
 PackageIdentifier: OxideBridge.OxideBridge
-PackageVersion: 1.4.5
+PackageVersion: 1.5.0
 InstallerType: zip
 NestedInstallerType: portable
 NestedInstallerFiles:
@@ -9,7 +9,7 @@ NestedInstallerFiles:
     PortableCommandAlias: OxideBridge
 Installers:
   - Architecture: x64
-    InstallerUrl: https://github.com/dtthiper/OxideBridge/releases/download/v1.4.5/OxideBridge-Windows-x64.zip
+    InstallerUrl: https://github.com/dtthiper/OxideBridge/releases/download/v1.5.0/OxideBridge-Windows-x64.zip
     InstallerSha256: REPLACE_WITH_SHA256_AFTER_RELEASE
 ManifestType: installer
 ManifestVersion: 1.6.0

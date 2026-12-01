@@ -35,8 +35,10 @@ In addition to single-file **C++ ↔ Rust** transpilation, it supports **bidirec
 - **Code Quality Scoring, Quick-Fix & Formatting**:
   - **Safety & Modernity Analyzer**: Computes an `A+`–`D` quality grade with actionable **Quick-Fix** suggestions (`rule_id`, line, EN/TR message, one-click **Apply Fix** in the UI) for redundant `.clone()`, raw pointer loops, and `unsafe` blocks.
   - **Code Formatting**: Integrates with `rustfmt` and `clang-format` (manual or auto-format on transpile).
-- **Interactive Studio UI**:
-  - **Dual-Pane Studio**: Live Mode, Single/Multi-File modes, **Source Map** bidirectional cross-highlighting (`Source ↔ Target ↔ IR Inspector`), **Explain Mode** (`?` popovers explaining why constructs became `&str`, `Result`, `Arc<Mutex<T>>`, etc. in EN/TR), **Audit** tab, **Benchmark & Example Explorer** (pure inline SVG horizontal bar charts comparing C++ vs Rust compile time, execution time, and binary size), pure-SVG **Interactive Dependency Graph** (highlighting resolved circular dependencies), **Settings Diff** side-by-side comparison, Dark/Light themes, **English / Turkish** UI, and built-in GitHub Releases updater.
+- **Interactive Studio UI (v1.5.0 — Kinetic Forge & Bridge Studio)**:
+  - **Sculpted Command Rail & Dual-Polarity Atmosphere**: Vertical icon rail with magnetic sliding indicator, dynamic C++ Cobalt ↔ Rust Copper ambient polarity field, `⌘K` **Command Palette**, slide-over Settings drawer, and **Pipeline Spark-Bar** microsecond telemetry.
+  - **Resizable Kinetic Bridge Spine**: Drag-to-resize split panes with live transpilation pulse wave, floating swap orb, and Source Map alignment beacon (`Source ↔ Target ↔ IR Inspector`).
+  - **Full Studio Suite**: Live Mode, Single/Multi-File modes, **Explain Mode** (`?` popovers in EN/TR), **Audit** tab, **Benchmark & Example Explorer** (animated pure-SVG horizontal bar charts with speedup/size ratios), curved-Bézier **Interactive Dependency Graph**, **Settings Diff**, Dark/Light themes, **English / Turkish** UI, and GitHub Releases updater.
 
 ---
 
@@ -177,12 +179,12 @@ cat examples/cpp_to_rust/01_basics_and_math.cpp | ./target/release/oxide-bridge 
 
 ```text
 OxideBridge/
-├── Cargo.toml                  # Crate & binary definitions (v1.4.5)
+├── Cargo.toml                  # Crate & binary definitions (v1.5.0)
 ├── build.rs                    # Windows icon & version resource embedding
 ├── Makefile                    # Build, test, UI, and packaging targets
 ├── .github/workflows/          # Release workflow (macOS & Windows)
 ├── src/                        # Engine, IR, passes (exceptions, lifetimes), build_meta, auto_heal, audit, hybrid, git_diff, explain, server, verifier
-├── ui/                         # Embedded web studio UI (EN / TR, Audit, Explain, Benchmark Explorer)
+├── ui/                         # Kinetic Forge & Bridge Studio UI (EN / TR, ⌘K Command Palette, Audit, Explain, Benchmark Explorer)
 ├── packaging/                  # Homebrew, Scoop, and Winget manifests
 ├── desktop/
 │   ├── macos/                  # macOS WKWebView app & DMG scripts

@@ -7,78 +7,690 @@
   <link rel="stylesheet" href="/styles.css" />
 </head>
 <body>
-  <div class="app-shell">
-    <!-- Top Header -->
-    <header class="topbar">
-      <div class="brand">
-        <div class="brand-mark" aria-hidden="true">
-          <span class="mark-cpp">C++</span>
-          <span class="mark-arrow">⇄</span>
-          <span class="mark-rs">Rs</span>
-        </div>
-        <div class="brand-text">
-          <h1>OxideBridge</h1>
-          <span class="brand-sub" data-i18n="brand_sub">C++ ↔ Rust Studio</span>
-        </div>
+  <div class="app-shell" id="app-shell" data-dir="cpp-to-rust">
+    <!-- Dynamic Dual-Polarity Ambient Field -->
+    <div class="ambient-field" aria-hidden="true">
+      <div class="ambient-orb ambient-left"></div>
+      <div class="ambient-orb ambient-right"></div>
+      <div class="ambient-grid"></div>
+    </div>
+
+    <!-- Left Sculpted Command Rail -->
+    <aside class="command-rail" aria-label="Primary Navigation" data-i18n-aria="aria_views">
+      <div class="rail-brand" id="rail-brand" title="OxideBridge v1.5.0">
+        <svg class="hex-bridge-svg" viewBox="0 0 40 40" fill="none" aria-hidden="true">
+          <defs>
+            <linearGradient id="hexCobalt" x1="0" y1="0" x2="40" y2="40" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#38BDF8" />
+              <stop offset="100%" stop-color="#2563EB" />
+            </linearGradient>
+            <linearGradient id="hexCopper" x1="40" y1="0" x2="0" y2="40" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#FB923C" />
+              <stop offset="100%" stop-color="#EA580C" />
+            </linearGradient>
+          </defs>
+          <polygon points="20,2 36,11 36,29 20,38 4,29 4,11" class="hex-frame" stroke-width="1.5" />
+          <path d="M12 16 C12 12, 19 12, 20 16 C21 20, 28 20, 28 16" stroke="url(#hexCobalt)" stroke-width="2.4" stroke-linecap="round" />
+          <path d="M12 24 C12 28, 19 28, 20 24 C21 20, 28 20, 28 24" stroke="url(#hexCopper)" stroke-width="2.4" stroke-linecap="round" />
+          <circle cx="20" cy="20" r="2.2" class="hex-core" />
+        </svg>
       </div>
 
       <nav class="nav-tabs" role="tablist" aria-label="Views" data-i18n-aria="aria_views">
         <div class="nav-indicator" id="nav-indicator"></div>
-        <button class="nav-tab active" data-view="transpiler" role="tab" aria-selected="true" data-i18n="nav_transpiler">
-          Transpiler
+
+        <button class="nav-tab active" data-view="transpiler" role="tab" aria-selected="true" title="Transpiler (⌘1)" data-i18n-title="nav_transpiler">
+          <svg class="rail-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="16 18 22 12 16 6"></polyline>
+            <polyline points="8 6 2 12 8 18"></polyline>
+            <line x1="14" y1="4" x2="10" y2="20"></line>
+          </svg>
+          <span class="rail-tooltip"><span data-i18n="nav_transpiler">Transpiler</span><kbd>⌘1</kbd></span>
         </button>
-        <button class="nav-tab" data-view="ir" role="tab" aria-selected="false" data-i18n="nav_ir">
-          IR Inspector
+
+        <button class="nav-tab" data-view="ir" role="tab" aria-selected="false" title="IR Inspector (⌘2)" data-i18n-title="nav_ir">
+          <svg class="rail-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="3" width="7" height="5" rx="1"></rect>
+            <rect x="14" y="9" width="7" height="5" rx="1"></rect>
+            <rect x="14" y="16" width="7" height="5" rx="1"></rect>
+            <path d="M6.5 8v10.5h7.5M6.5 11.5h7.5"></path>
+          </svg>
+          <span class="rail-tooltip"><span data-i18n="nav_ir">IR Inspector</span><kbd>⌘2</kbd></span>
         </button>
-        <button class="nav-tab" data-view="graph" role="tab" aria-selected="false" data-i18n="nav_graph">
-          Dependency Graph
+
+        <button class="nav-tab" data-view="graph" role="tab" aria-selected="false" title="Dependency Graph (⌘3)" data-i18n-title="nav_graph">
+          <svg class="rail-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="6" cy="6" r="3"></circle>
+            <circle cx="18" cy="7" r="3"></circle>
+            <circle cx="12" cy="18" r="3"></circle>
+            <path d="M8.7 7.2l6.6-0.2M7.5 8.6l3.2 6.8M16.5 9.6l-3.2 5.8"></path>
+          </svg>
+          <span class="rail-tooltip"><span data-i18n="nav_graph">Dependency Graph</span><kbd>⌘3</kbd></span>
         </button>
-        <button class="nav-tab" data-view="diff" role="tab" aria-selected="false" data-i18n="nav_diff">
-          Diff
+
+        <button class="nav-tab" data-view="diff" role="tab" aria-selected="false" title="Diff (⌘4)" data-i18n-title="nav_diff">
+          <svg class="rail-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="4" width="8" height="16" rx="1.5"></rect>
+            <rect x="13" y="4" width="8" height="16" rx="1.5"></rect>
+            <path d="M5.5 9h3M5.5 13h3M15.5 11h3M17 9.5v3"></path>
+          </svg>
+          <span class="rail-tooltip"><span data-i18n="nav_diff">Diff</span><kbd>⌘4</kbd></span>
         </button>
-        <button class="nav-tab" data-view="audit" role="tab" aria-selected="false" data-i18n="nav_audit">
-          Audit
+
+        <button class="nav-tab" data-view="audit" role="tab" aria-selected="false" title="Audit (⌘5)" data-i18n-title="nav_audit">
+          <svg class="rail-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 3l7 3v5c0 4.8-3 8.8-7 10-4-1.2-7-5.2-7-10V6l7-3z"></path>
+            <path d="M9.5 12l2 2 3.5-4"></path>
+          </svg>
+          <span class="rail-tooltip"><span data-i18n="nav_audit">Audit</span><kbd>⌘5</kbd></span>
         </button>
-        <button class="nav-tab" data-view="benchmark" role="tab" aria-selected="false" data-i18n="nav_benchmark">
-          Benchmark
+
+        <button class="nav-tab" data-view="benchmark" role="tab" aria-selected="false" title="Benchmark (⌘6)" data-i18n-title="nav_benchmark">
+          <svg class="rail-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M4 19h16"></path>
+            <rect x="5" y="11" width="3.5" height="5" rx="0.8"></rect>
+            <rect x="10.25" y="7" width="3.5" height="9" rx="0.8"></rect>
+            <rect x="15.5" y="4" width="3.5" height="12" rx="0.8"></rect>
+          </svg>
+          <span class="rail-tooltip"><span data-i18n="nav_benchmark">Benchmark</span><kbd>⌘6</kbd></span>
         </button>
-        <button class="nav-tab" data-view="batch" role="tab" aria-selected="false" data-i18n="nav_batch">
-          Batch
+
+        <button class="nav-tab" data-view="batch" role="tab" aria-selected="false" title="Batch (⌘7)" data-i18n-title="nav_batch">
+          <svg class="rail-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 3l9 4.5-9 4.5-9-4.5L12 3z"></path>
+            <path d="M3 12l9 4.5 9-4.5"></path>
+            <path d="M3 16.5L12 21l9-4.5"></path>
+          </svg>
+          <span class="rail-tooltip"><span data-i18n="nav_batch">Batch</span><kbd>⌘7</kbd></span>
         </button>
       </nav>
 
-      <div class="topbar-actions">
-        <label class="toggle-pill" title="Transpile live while typing (120ms debounce)" data-i18n-title="live_title">
-          <input type="checkbox" id="live-mode-toggle" checked />
-          <span class="toggle-track"><span class="toggle-thumb"></span></span>
-          <span class="toggle-label" data-i18n="live_label">Live</span>
-        </label>
+      <div class="rail-bottom">
+        <button class="rail-util-btn" id="cmd-palette-trigger" type="button" title="Command Palette (⌘K)" data-i18n-title="cmd_palette_title" aria-label="Command Palette">
+          <svg class="rail-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="11" cy="11" r="7"></circle>
+            <path d="M20 20l-3.5-3.5"></path>
+          </svg>
+          <span class="rail-tooltip"><span data-i18n="cmd_palette_label">Command Palette</span><kbd>⌘K</kbd></span>
+        </button>
+
         <div class="ui-lang-switch" role="group" aria-label="UI Language" data-i18n-aria="aria_ui_lang">
           <button class="ui-lang-btn active" data-ui-lang="en" type="button" title="English">EN</button>
           <button class="ui-lang-btn" data-ui-lang="tr" type="button" title="Türkçe">TR</button>
         </div>
+
+        <button class="icon-btn" id="theme-toggle" title="Toggle Theme (Dark / Light)" data-i18n-title="theme_title" aria-label="Toggle Theme" data-i18n-aria="theme_aria">
+          <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85">
+            <circle cx="12" cy="12" r="4"></circle>
+            <path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32l1.41-1.41"></path>
+          </svg>
+          <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+          </svg>
+        </button>
+
         <button class="icon-btn" id="settings-toggle" title="Settings &amp; Updates" data-i18n-title="settings_title" aria-label="Settings" data-i18n-aria="settings_title">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85">
             <circle cx="12" cy="12" r="3"></circle>
             <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
           </svg>
         </button>
-        <button class="icon-btn" id="theme-toggle" title="Toggle Theme (Dark / Light)" data-i18n-title="theme_title" aria-label="Toggle Theme" data-i18n-aria="theme_aria">
-          <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <circle cx="12" cy="12" r="4"></circle>
-            <path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32l1.41-1.41"></path>
-          </svg>
-          <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
-          </svg>
-        </button>
       </div>
-    </header>
+    </aside>
 
-    <!-- Settings Drawer -->
+    <!-- Main Studio Column -->
+    <div class="studio-main">
+      <!-- Top Context Ribbon -->
+      <header class="topbar">
+        <div class="topbar-left">
+          <div class="brand-crumb">
+            <span class="brand-name">OxideBridge</span>
+            <span class="crumb-sep">/</span>
+            <span class="crumb-view" id="topbar-view-name" data-i18n="nav_transpiler">Transpiler</span>
+          </div>
+          <button class="cmd-search-pill" id="topbar-cmd-pill" type="button" title="Command Palette (⌘K)">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="11" cy="11" r="7"></circle>
+              <path d="M20 20l-3.5-3.5"></path>
+            </svg>
+            <span data-i18n="cmd_search_hint">Quick actions...</span>
+            <kbd>⌘K</kbd>
+          </button>
+        </div>
+
+        <div class="topbar-center" id="topbar-mode-capsule">
+          <div class="mode-switch" role="group" aria-label="Mode" data-i18n-aria="aria_mode">
+            <button class="mode-btn active" data-mode="single" id="mode-single-btn" data-i18n="mode_single">Single File</button>
+            <button class="mode-btn" data-mode="project" id="mode-project-btn" data-i18n="mode_project">Multi-File</button>
+          </div>
+        </div>
+
+        <div class="topbar-actions">
+          <label class="toggle-pill" title="Transpile live while typing (120ms debounce)" data-i18n-title="live_title">
+            <input type="checkbox" id="live-mode-toggle" checked />
+            <span class="toggle-track"><span class="toggle-thumb"></span></span>
+            <span class="toggle-label" data-i18n="live_label">Live</span>
+          </label>
+          <button class="btn btn-secondary" id="transpile-btn" title="Ctrl/Cmd + Enter">
+            <svg class="btn-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"></path>
+            </svg>
+            <span data-i18n="btn_transpile">Transpile</span>
+          </button>
+          <button class="btn btn-primary btn-luminous" id="verify-btn" title="Compile &amp; Compare Outputs (Ctrl/Cmd + Shift + Enter)" data-i18n-title="verify_title">
+            <svg class="btn-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+              <path d="M20 6L9 17l-5-5"></path>
+            </svg>
+            <span data-i18n="btn_verify">Compile &amp; Verify</span>
+          </button>
+        </div>
+      </header>
+
+      <!-- Main Workspace -->
+      <main class="workspace">
+        <!-- VIEW 1: Transpiler Studio -->
+        <section class="view active" id="view-transpiler">
+          <div class="toolbar studio-subbar">
+            <div class="toolbar-left">
+              <div class="single-only-controls" id="single-controls">
+                <div class="lang-switch">
+                  <span class="lang-badge cpp" id="from-badge">C++</span>
+                  <button class="swap-btn" id="swap-lang-btn" title="Swap Languages" data-i18n-title="swap_title" aria-label="Swap Languages" data-i18n-aria="swap_title">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                      <path d="M7 16V4m0 0L3 8m4-4l4 4M17 8v12m0 0l4-4m-4 4l-4-4"></path>
+                    </svg>
+                  </button>
+                  <span class="lang-badge rust" id="to-badge">Rust</span>
+                </div>
+
+                <div class="select-wrap">
+                  <select id="example-select" aria-label="Select Example" data-i18n-aria="aria_example">
+                    <option value="" data-i18n="example_placeholder">Load example...</option>
+                  </select>
+                </div>
+
+                <label class="btn btn-ghost" for="file-upload">
+                  <svg class="btn-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+                    <polyline points="14 2 14 8 20 8"></polyline>
+                  </svg>
+                  <span data-i18n="open_file">Open File</span>
+                  <input type="file" id="file-upload" accept=".cpp,.cc,.cxx,.hpp,.h,.rs" hidden />
+                </label>
+              </div>
+
+              <div class="project-only-controls hidden" id="project-controls">
+                <div class="lang-switch">
+                  <span class="lang-badge cpp" id="proj-from-badge">C++</span>
+                  <button class="swap-btn" id="project-swap-btn" title="Swap Project Direction" data-i18n-title="swap_title" aria-label="Swap Project Direction" data-i18n-aria="swap_title">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                      <path d="M7 16V4m0 0L3 8m4-4l4 4M17 8v12m0 0l4-4m-4 4l-4-4"></path>
+                    </svg>
+                  </button>
+                  <span class="lang-badge rust" id="proj-to-badge">Rust Crate</span>
+                </div>
+
+                <div class="select-wrap">
+                  <select id="project-example-select" aria-label="Select Project Example" data-i18n-aria="aria_proj_example">
+                    <option value="" data-i18n="proj_example_placeholder">Project example...</option>
+                  </select>
+                </div>
+
+                <label class="btn btn-ghost" for="multi-file-upload">
+                  <span data-i18n="select_files">Select Files</span>
+                  <input type="file" id="multi-file-upload" multiple accept=".h,.hpp,.hh,.hxx,.cpp,.cc,.cxx,.c,.rs" hidden />
+                </label>
+
+                <button class="btn btn-ghost" id="select-project-folder-btn" type="button" data-i18n="select_folder">Select Folder</button>
+                <input type="file" id="folder-upload" webkitdirectory directory multiple hidden />
+
+                <button class="btn btn-ghost" id="add-project-file-btn" data-i18n="new_file">+ New File</button>
+              </div>
+            </div>
+
+            <div class="toolbar-right studio-subbar-hint">
+              <span class="shortcut-hint"><code>⌘↵</code> <span data-i18n="btn_transpile">Transpile</span></span>
+              <span class="shortcut-hint"><code>⌘⇧↵</code> <span data-i18n="btn_verify">Compile &amp; Verify</span></span>
+            </div>
+          </div>
+
+          <!-- Resizable Split Forge Panes with Kinetic Bridge Spine -->
+          <div class="editor-grid" id="drop-zone">
+            <div class="drop-overlay" id="drop-overlay">
+              <div class="drop-box" data-i18n="drop_hint">Drop .cpp / .h / .rs files or a project folder here</div>
+            </div>
+
+            <!-- Source Forge Pane -->
+            <div class="pane pane-source">
+              <div class="pane-header">
+                <div class="pane-title">
+                  <span class="dot cpp" id="src-dot"></span>
+                  <span id="src-pane-label">Source Code (C++)</span>
+                </div>
+                <div class="pane-actions">
+                  <span class="meta-chip" id="src-meta">0 lines</span>
+                  <button class="btn-mini" id="clear-btn" data-i18n="btn_clear">Clear</button>
+                </div>
+              </div>
+              <div class="source-body">
+                <aside class="file-sidebar hidden" id="file-sidebar" aria-label="Project Files" data-i18n-aria="project_files">
+                  <div class="file-sidebar-header">
+                    <span data-i18n="project_files">Project Files</span>
+                    <span class="meta-chip" id="project-file-count">0</span>
+                  </div>
+                  <div class="file-list" id="project-file-list"></div>
+                  <div class="analysis-summary" id="project-analysis-bar"></div>
+                </aside>
+                <div class="code-container">
+                  <div class="gutter" id="src-gutter" aria-hidden="true">1</div>
+                  <div class="code-stack">
+                    <pre class="code-highlight" id="src-highlight" aria-hidden="true"><code id="src-highlight-code"></code></pre>
+                    <textarea
+                      id="src-editor"
+                      class="code-textarea"
+                      wrap="off"
+                      spellcheck="false"
+                      autocomplete="off"
+                      autocorrect="off"
+                      autocapitalize="off"
+                      placeholder="Write or drag &amp; drop your C++ or Rust code here..."
+                      data-i18n-placeholder="editor_placeholder"
+                    ></textarea>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Kinetic Bridge Spine -->
+            <div class="bridge-spine" id="bridge-spine" title="Drag to resize · Double-click to reset" data-i18n-title="spine_resize_title">
+              <div class="bridge-conduit" id="bridge-conduit">
+                <div class="bridge-pulse-wave"></div>
+              </div>
+              <div class="bridge-beacon hidden" id="bridge-beacon" aria-hidden="true"></div>
+              <button class="spine-swap-orb" id="spine-swap-btn" type="button" title="Swap Languages" data-i18n-title="swap_title" aria-label="Swap Languages">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M7 16V4m0 0L3 8m4-4l4 4M17 8v12m0 0l4-4m-4 4l-4-4"></path>
+                </svg>
+              </button>
+            </div>
+
+            <!-- Target Forge Pane -->
+            <div class="pane pane-target">
+              <div class="pane-header">
+                <div class="pane-title">
+                  <span class="dot rust" id="dst-dot"></span>
+                  <span id="dst-pane-label">Transpiled Code (Rust)</span>
+                </div>
+                <div class="pane-actions">
+                  <label class="toggle-pill toggle-pill-sm" title="Highlight &amp; explain why constructs were translated this way" data-i18n-title="explain_title">
+                    <input type="checkbox" id="explain-mode-toggle" />
+                    <span class="toggle-track"><span class="toggle-thumb"></span></span>
+                    <span class="toggle-label" data-i18n="explain_label">Explain</span>
+                    <span class="explain-count-badge hidden" id="explain-count-badge">0</span>
+                  </label>
+                  <span class="meta-chip" id="dst-meta">0 lines</span>
+                  <button class="btn-mini" id="format-btn" data-i18n="btn_format">Format</button>
+                  <button class="btn-mini" id="copy-btn" data-i18n="btn_copy">Copy</button>
+                  <button class="btn-mini" id="download-btn" data-i18n="btn_download">Download</button>
+                  <button class="btn-mini btn-accent hidden" id="download-zip-btn" data-i18n="btn_download_zip">Download ZIP</button>
+                </div>
+              </div>
+              <div class="output-tabs hidden" id="output-tabs" role="tablist" aria-label="Generated Module Files" data-i18n-aria="aria_output_tabs"></div>
+              <div class="code-container">
+                <div class="gutter" id="dst-gutter" aria-hidden="true">1</div>
+                <div class="code-stack readonly">
+                  <pre class="code-highlight" id="dst-highlight"><code id="dst-highlight-code"></code></pre>
+                  <div class="explain-popover hidden" id="explain-popover" role="tooltip"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Verification Lab Drawer -->
+          <div class="verify-drawer hidden" id="verify-drawer">
+            <div class="verify-progress" id="verify-progress"></div>
+            <div class="verify-header">
+              <div class="verify-status-group">
+                <span class="status-pill" id="verify-status-pill">PENDING</span>
+                <span class="verify-times" id="verify-times"></span>
+              </div>
+              <div class="verify-options-group">
+                <label class="verify-opt-check" title="Automatically repair common compiler errors (up to 3 attempts)" data-i18n-title="verify_auto_heal_title">
+                  <input type="checkbox" id="verify-auto-heal" />
+                  <span data-i18n="verify_auto_heal">Auto-Heal</span>
+                </label>
+                <label class="verify-opt-check" title="Test boundary values (0, -1, 1, INT_MAX, INT_MIN, empty)" data-i18n-title="verify_fuzz_title">
+                  <input type="checkbox" id="verify-fuzz-bounds" />
+                  <span data-i18n="verify_fuzz_bounds">Fuzz Bounds</span>
+                </label>
+                <label class="verify-opt-check" title="Run C++ ASan/UBSan &amp; Rust Miri (if installed)" data-i18n-title="verify_sanitizers_title">
+                  <input type="checkbox" id="verify-sanitizers" />
+                  <span data-i18n="verify_sanitizers">Sanitizers</span>
+                </label>
+                <input type="text" id="verify-inputs" class="verify-inputs-field" placeholder="stdin cases (e.g. 5 | 42)" data-i18n-placeholder="verify_inputs_placeholder" />
+                <button class="btn-mini" id="close-verify-btn" data-i18n="btn_close">Close</button>
+              </div>
+            </div>
+            <div class="verify-body" id="verify-body">
+              <div class="verify-extra-box heal-box hidden" id="verify-heal-box"></div>
+              <div class="benchmark-grid hidden" id="benchmark-grid"></div>
+              <div class="verify-extra-box hidden" id="verify-sanitizer-box"></div>
+              <div class="verify-extra-box hidden" id="verify-cases-box"></div>
+              <div class="stdout-grid" id="stdout-grid">
+                <div class="stdout-card">
+                  <div class="stdout-label" data-i18n="orig_stdout_label">Original Output (stdout)</div>
+                  <pre id="orig-stdout"></pre>
+                </div>
+                <div class="stdout-card">
+                  <div class="stdout-label" data-i18n="target_stdout_label">Transpiled Output (stdout)</div>
+                  <pre id="target-stdout"></pre>
+                </div>
+              </div>
+              <pre class="error-box hidden" id="verify-error-box"></pre>
+            </div>
+          </div>
+
+          <!-- Telemetry Instrument Dock -->
+          <footer class="telemetry-bar">
+            <div class="telemetry-items">
+              <div class="tel-item"><span class="tel-dot parse"></span><span data-i18n="stat_parse">Parse</span><strong id="stat-parse">—</strong></div>
+              <div class="tel-item"><span class="tel-dot pass"></span><span data-i18n="stat_pass">Passes</span><strong id="stat-pass">—</strong></div>
+              <div class="tel-item"><span class="tel-dot codegen"></span><span data-i18n="stat_codegen">Codegen</span><strong id="stat-codegen">—</strong></div>
+              <div class="tel-sparkbar" aria-hidden="true" title="Pipeline Phase Breakdown">
+                <span class="spark-seg parse" id="tel-spark-parse"></span>
+                <span class="spark-seg pass" id="tel-spark-pass"></span>
+                <span class="spark-seg codegen" id="tel-spark-codegen"></span>
+              </div>
+              <div class="tel-item accent"><span data-i18n="stat_total">Total</span><strong id="stat-total">—</strong></div>
+              <div class="tel-item"><span data-i18n="stat_items">IR Items</span><strong id="stat-items">—</strong></div>
+              <button class="quality-pill hidden" id="quality-badge" type="button" title="Safety / Modernity Score"></button>
+            </div>
+            <div class="quality-popover hidden" id="quality-popover"></div>
+            <div class="tel-status" id="transpile-status" data-i18n="status_ready">Ready</div>
+          </footer>
+        </section>
+
+        <!-- VIEW 2: IR Inspector -->
+        <section class="view" id="view-ir">
+          <div class="toolbar">
+            <div class="toolbar-left">
+              <h2 class="view-title" data-i18n="ir_title">Intermediate Representation (IR) Tree</h2>
+              <span class="meta-chip" id="ir-lang-chip">Source: C++</span>
+            </div>
+            <div class="toolbar-right">
+              <button class="btn btn-secondary" id="refresh-ir-btn" data-i18n="btn_refresh">Refresh</button>
+              <button class="btn btn-ghost" id="copy-ir-btn" data-i18n="btn_copy_ir">Copy IR</button>
+            </div>
+          </div>
+          <div class="ir-panel">
+            <pre id="ir-output" data-i18n="ir_empty">Enter code in the Transpiler tab to inspect IR...</pre>
+          </div>
+        </section>
+
+        <!-- VIEW 3: Interactive Dependency Graph -->
+        <section class="view" id="view-graph">
+          <div class="toolbar">
+            <div class="toolbar-left">
+              <h2 class="view-title" data-i18n="graph_title">Interactive Dependency Graph</h2>
+              <span class="meta-chip" id="graph-stats-chip">0 nodes · 0 edges</span>
+            </div>
+            <div class="toolbar-right">
+              <div class="graph-legend">
+                <span class="legend-item"><span class="legend-line solid"></span><span data-i18n="graph_legend_dep">Include / Mod</span></span>
+                <span class="legend-item"><span class="legend-line cycle"></span><span data-i18n="graph_legend_cycle">Resolved Cycle</span></span>
+              </div>
+              <button class="btn btn-ghost btn-sm" id="graph-zoom-in">+</button>
+              <button class="btn btn-ghost btn-sm" id="graph-zoom-out">-</button>
+              <button class="btn btn-ghost btn-sm" id="graph-zoom-reset" data-i18n="graph_reset">Reset</button>
+            </div>
+          </div>
+          <div class="graph-workspace">
+            <div class="graph-canvas-wrap" id="graph-canvas-wrap">
+              <div class="graph-empty" id="graph-empty">
+                <p data-i18n="graph_empty_hint">Load a Multi-File project to visualize #include / mod dependencies and resolved circular dependencies.</p>
+                <button class="btn btn-primary" id="graph-load-sample-btn" data-i18n="graph_load_sample">Load Sample Project</button>
+              </div>
+              <svg id="dep-graph-svg" class="hidden" width="100%" height="100%"></svg>
+            </div>
+            <aside class="graph-inspector hidden" id="graph-inspector"></aside>
+          </div>
+        </section>
+
+        <!-- VIEW 4: Settings Diff -->
+        <section class="view" id="view-diff">
+          <div class="toolbar diff-toolbar">
+            <div class="toolbar-left">
+              <button class="btn btn-ghost btn-sm diff-preset-btn" data-preset="cppstd" data-i18n="diff_preset_cppstd">C++17 vs C++23</button>
+              <button class="btn btn-ghost btn-sm diff-preset-btn" data-preset="strict" data-i18n="diff_preset_strict">Strict Safe: Off vs On</button>
+              <button class="btn btn-ghost btn-sm diff-preset-btn" data-preset="naming" data-i18n="diff_preset_naming">Naming: Preserve vs Idiomatic</button>
+            </div>
+            <div class="toolbar-right">
+              <span class="meta-chip" id="diff-summary-chip">+0 / -0</span>
+              <button class="btn btn-primary" id="run-diff-btn" data-i18n="btn_compare">Compare</button>
+            </div>
+          </div>
+          <div class="diff-config-row">
+            <div class="diff-config-card">
+              <strong data-i18n="diff_config_a">Configuration A (Left)</strong>
+              <div class="diff-config-controls">
+                <select id="diff-a-cppstd">
+                  <option value="c++17">C++17</option>
+                  <option value="c++20" selected>C++20</option>
+                  <option value="c++23">C++23</option>
+                </select>
+                <select id="diff-a-naming">
+                  <option value="preserve" selected data-i18n="naming_preserve">Preserve</option>
+                  <option value="idiomatic" data-i18n="naming_idiomatic">Idiomatic</option>
+                </select>
+                <label class="verify-opt-check"><input type="checkbox" id="diff-a-strict" /> <span data-i18n="diff_strict_short">Strict Safe</span></label>
+                <span class="meta-chip" id="diff-a-quality">—</span>
+              </div>
+            </div>
+            <div class="diff-config-card">
+              <strong data-i18n="diff_config_b">Configuration B (Right)</strong>
+              <div class="diff-config-controls">
+                <select id="diff-b-cppstd">
+                  <option value="c++17">C++17</option>
+                  <option value="c++20">C++20</option>
+                  <option value="c++23" selected>C++23</option>
+                </select>
+                <select id="diff-b-naming">
+                  <option value="preserve" selected data-i18n="naming_preserve">Preserve</option>
+                  <option value="idiomatic" data-i18n="naming_idiomatic">Idiomatic</option>
+                </select>
+                <label class="verify-opt-check"><input type="checkbox" id="diff-b-strict" /> <span data-i18n="diff_strict_short">Strict Safe</span></label>
+                <span class="meta-chip" id="diff-b-quality">—</span>
+              </div>
+            </div>
+          </div>
+          <div class="diff-info-note hidden" id="diff-info-note"></div>
+          <div class="diff-table-wrap">
+            <table class="diff-table">
+              <tbody id="diff-tbody">
+                <tr><td colspan="4" class="empty-row" data-i18n="diff_empty">Enter code in Transpiler and click Compare to inspect differences across settings.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- VIEW 5: Migration Readiness & Risk Audit -->
+        <section class="view" id="view-audit">
+          <div class="toolbar">
+            <div class="toolbar-left">
+              <h2 class="view-title" data-i18n="audit_title">Migration Readiness &amp; Risk Audit</h2>
+            </div>
+            <div class="toolbar-right">
+              <button class="btn btn-secondary" id="audit-editor-btn" data-i18n="audit_btn_editor">Audit Current Editor</button>
+              <button class="btn btn-primary" id="audit-run-btn" data-i18n="audit_btn_run">Audit Folder</button>
+            </div>
+          </div>
+          <div class="batch-controls">
+            <div class="batch-presets">
+              <span class="preset-label" data-i18n="batch_presets">Quick Presets:</span>
+              <button class="btn btn-ghost preset-btn audit-preset-btn" data-path="examples/cpp_to_rust">examples/cpp_to_rust</button>
+              <button class="btn btn-ghost preset-btn audit-preset-btn" data-path="examples/rust_to_cpp">examples/rust_to_cpp</button>
+              <button class="btn btn-ghost preset-btn audit-preset-btn" data-path="examples/v1_4_features">examples/v1_4_features</button>
+              <button class="btn btn-ghost preset-btn audit-preset-btn" data-path="examples/cpp_multifile_project">examples/cpp_multifile_project</button>
+            </div>
+            <div class="batch-form">
+              <label class="field">
+                <span data-i18n="audit_dir_label">Target Path (Folder or File)</span>
+                <div class="path-picker-wrap">
+                  <input type="text" id="audit-path-input" class="path-picker-input" value="examples/v1_4_features" />
+                  <button type="button" class="path-picker-icon path-picker-btn" id="audit-pick-btn" title="Choose folder" aria-label="Choose folder">📂</button>
+                </div>
+              </label>
+            </div>
+          </div>
+          <div class="kpi-row hidden" id="audit-kpis">
+            <div class="kpi-card"><span data-i18n="audit_kpi_files">Files Scanned</span><strong id="audit-kpi-files">0</strong></div>
+            <div class="kpi-card success"><span data-i18n="audit_kpi_score">Avg. Compatibility</span><strong id="audit-kpi-score">—</strong></div>
+            <div class="kpi-card"><span data-i18n="audit_kpi_diff">Overall Difficulty</span><strong id="audit-kpi-diff">—</strong></div>
+            <div class="kpi-card"><span data-i18n="audit_kpi_risk">High-Risk Files</span><strong id="audit-kpi-risk">0</strong></div>
+          </div>
+          <div class="batch-table-wrap">
+            <table class="batch-table">
+              <thead>
+                <tr>
+                  <th data-i18n="audit_th_file">File</th>
+                  <th data-i18n="audit_th_lang">Language</th>
+                  <th data-i18n="audit_th_score">Score (0–100)</th>
+                  <th data-i18n="audit_th_diff">Difficulty</th>
+                  <th data-i18n="audit_th_issues">Detected Risks</th>
+                </tr>
+              </thead>
+              <tbody id="audit-tbody">
+                <tr><td colspan="5" class="empty-row" data-i18n="audit_empty">Select a folder or click Audit Current Editor to scan migration readiness.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- VIEW 6: Example & Benchmark Explorer -->
+        <section class="view" id="view-benchmark">
+          <div class="toolbar">
+            <div class="toolbar-left">
+              <h2 class="view-title" data-i18n="bench_explorer_title">Example &amp; Benchmark Explorer</h2>
+              <span class="status-pill hidden" id="bench-status-pill">—</span>
+            </div>
+            <div class="toolbar-right">
+              <button class="btn btn-primary" id="bench-current-btn" data-i18n="bench_current_btn">Benchmark Current Code</button>
+            </div>
+          </div>
+          <div class="bench-explorer-grid">
+            <aside class="bench-sidebar">
+              <input type="text" id="bench-search-input" class="bench-search" placeholder="Filter examples..." data-i18n-placeholder="bench_search_placeholder" />
+              <div class="bench-cat-pills" id="bench-cat-pills"></div>
+              <div class="bench-example-list" id="bench-example-list"></div>
+            </aside>
+            <div class="bench-main">
+              <div class="bench-empty-card" id="bench-empty-card">
+                <p data-i18n="bench_empty_hint">Select an example from the left or click "Benchmark Current Code" to compare C++ vs Rust compile time, execution speed, and binary size.</p>
+              </div>
+              <div class="bench-charts-wrap hidden" id="bench-charts-wrap">
+                <div class="bench-summary-bar" id="bench-summary-bar"></div>
+                <div class="bench-svg-grid" id="bench-svg-grid"></div>
+                <pre class="error-box hidden" id="bench-error-box"></pre>
+              </div>
+              <div class="batch-table-wrap hidden" id="bench-history-wrap">
+                <table class="batch-table">
+                  <thead>
+                    <tr>
+                      <th data-i18n="th_file">Example</th>
+                      <th>C++ (ms / µs / KB)</th>
+                      <th>Rust (ms / µs / KB)</th>
+                      <th data-i18n="th_status">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody id="bench-history-tbody"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- VIEW 7: Batch Transpile -->
+        <section class="view" id="view-batch">
+          <div class="batch-controls">
+            <div class="batch-presets">
+              <span class="preset-label" data-i18n="batch_presets">Quick Presets:</span>
+              <button class="btn btn-ghost preset-btn" data-in="examples/rust_to_cpp" data-out="generated/cpp" data-to="cpp">
+                examples/rust_to_cpp → C++20
+              </button>
+              <button class="btn btn-ghost preset-btn" data-in="examples/cpp_to_rust" data-out="generated/rust" data-to="rust">
+                examples/cpp_to_rust → Rust
+              </button>
+              <button class="btn btn-ghost preset-btn" data-in="examples/cpp_multifile_project" data-out="generated/rust_crate" data-to="rust">
+                examples/cpp_multifile_project → Rust Crate
+              </button>
+              <button class="btn btn-ghost preset-btn" data-in="examples/rust_multifile_project" data-out="generated/cpp_project" data-to="cpp">
+                examples/rust_multifile_project → C++20 Project
+              </button>
+            </div>
+            <div class="batch-form">
+              <label class="field">
+                <span data-i18n="batch_in_label">Input Directory</span>
+                <div class="path-picker-wrap">
+                  <input type="text" id="batch-in" class="path-picker-input" value="examples/rust_to_cpp" data-i18n-title="batch_pick_hint" readonly />
+                  <span class="path-picker-icon" aria-hidden="true">📂</span>
+                </div>
+              </label>
+              <label class="field">
+                <span data-i18n="batch_out_label">Output Directory</span>
+                <div class="path-picker-wrap">
+                  <input type="text" id="batch-out" class="path-picker-input" value="generated/cpp" data-i18n-title="batch_pick_hint" readonly />
+                  <span class="path-picker-icon" aria-hidden="true">📂</span>
+                </div>
+              </label>
+              <label class="field small">
+                <span data-i18n="batch_to_label">Target Language</span>
+                <select id="batch-to">
+                  <option value="auto" data-i18n="batch_to_auto">Auto</option>
+                  <option value="cpp">C++20</option>
+                  <option value="rust">Rust</option>
+                </select>
+              </label>
+              <label class="checkbox-field">
+                <input type="checkbox" id="batch-verify" checked />
+                <span data-i18n="btn_verify">Compile &amp; Verify</span>
+              </label>
+              <button class="btn btn-primary" id="run-batch-btn" data-i18n="btn_run_batch">Run Batch</button>
+            </div>
+          </div>
+
+          <div class="kpi-row hidden" id="batch-kpis">
+            <div class="kpi-card"><span data-i18n="kpi_total">Total Files</span><strong id="kpi-total">0</strong></div>
+            <div class="kpi-card success"><span data-i18n="kpi_passed">Passed</span><strong id="kpi-passed">0</strong></div>
+            <div class="kpi-card"><span data-i18n="kpi_avg">Avg. Transpile</span><strong id="kpi-avg">0 µs</strong></div>
+          </div>
+
+          <div class="batch-table-wrap">
+            <table class="batch-table">
+              <thead>
+                <tr>
+                  <th data-i18n="th_file">File</th>
+                  <th data-i18n="th_output">Output</th>
+                  <th data-i18n="th_status">Status</th>
+                  <th data-i18n="th_time">Transpile Time</th>
+                  <th data-i18n="th_compile">Compile (Original / Target)</th>
+                </tr>
+              </thead>
+              <tbody id="batch-tbody">
+                <tr><td colspan="5" class="empty-row" data-i18n="batch_empty">Click the button above to run a batch transpilation.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <!-- Slide-Over Settings Drawer -->
     <div class="settings-popover hidden" id="settings-drawer" role="dialog" aria-label="Settings" data-i18n-aria="settings_title">
       <div class="settings-header">
-        <strong data-i18n="settings_heading">Transpiler Settings</strong>
+        <div class="settings-title-wrap">
+          <strong data-i18n="settings_heading">Transpiler Settings</strong>
+          <span class="meta-chip" id="app-version-chip">v1.5.0</span>
+        </div>
         <button class="btn-mini" id="close-settings-btn" data-i18n="btn_close">Close</button>
       </div>
       <div class="settings-body">
@@ -97,6 +709,7 @@
             <option value="idiomatic" data-i18n="naming_idiomatic">Idiomatic (snake / camel)</option>
           </select>
         </label>
+        <div class="settings-divider"></div>
         <label class="setting-check">
           <input type="checkbox" id="setting-auto-format" />
           <span data-i18n="setting_auto_format">Auto-format output (rustfmt / clang-format)</span>
@@ -115,548 +728,100 @@
         </label>
         <div class="settings-divider"></div>
         <div class="update-row">
-          <span class="meta-chip" id="app-version-chip">v1.4.5</span>
+          <span class="meta-chip">OxideBridge Studio</span>
           <button class="btn btn-secondary btn-sm" id="check-update-btn" data-i18n="btn_check_update">Check for Updates</button>
         </div>
         <div class="update-status hidden" id="update-status"></div>
       </div>
     </div>
 
-    <!-- Main Workspace -->
-    <main class="workspace">
-      <!-- VIEW 1: Transpiler Studio -->
-      <section class="view active" id="view-transpiler">
-        <div class="toolbar">
-          <div class="toolbar-left">
-            <div class="mode-switch" role="group" aria-label="Mode" data-i18n-aria="aria_mode">
-              <button class="mode-btn active" data-mode="single" id="mode-single-btn" data-i18n="mode_single">Single File</button>
-              <button class="mode-btn" data-mode="project" id="mode-project-btn" data-i18n="mode_project">Multi-File</button>
-            </div>
-
-            <div class="single-only-controls" id="single-controls">
-              <div class="lang-switch">
-                <span class="lang-badge cpp" id="from-badge">C++</span>
-                <button class="swap-btn" id="swap-lang-btn" title="Swap Languages" data-i18n-title="swap_title" aria-label="Swap Languages" data-i18n-aria="swap_title">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                    <path d="M7 16V4m0 0L3 8m4-4l4 4M17 8v12m0 0l4-4m-4 4l-4-4"></path>
-                  </svg>
-                </button>
-                <span class="lang-badge rust" id="to-badge">Rust</span>
-              </div>
-
-              <div class="select-wrap">
-                <select id="example-select" aria-label="Select Example" data-i18n-aria="aria_example">
-                  <option value="" data-i18n="example_placeholder">Load example...</option>
-                </select>
-              </div>
-
-              <label class="btn btn-ghost" for="file-upload">
-                <span data-i18n="open_file">Open File</span>
-                <input type="file" id="file-upload" accept=".cpp,.cc,.cxx,.hpp,.h,.rs" hidden />
-              </label>
-            </div>
-
-            <div class="project-only-controls hidden" id="project-controls">
-              <div class="lang-switch">
-                <span class="lang-badge cpp" id="proj-from-badge">C++</span>
-                <button class="swap-btn" id="project-swap-btn" title="Swap Project Direction" data-i18n-title="swap_title" aria-label="Swap Project Direction" data-i18n-aria="swap_title">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                    <path d="M7 16V4m0 0L3 8m4-4l4 4M17 8v12m0 0l4-4m-4 4l-4-4"></path>
-                  </svg>
-                </button>
-                <span class="lang-badge rust" id="proj-to-badge">Rust Crate</span>
-              </div>
-
-              <div class="select-wrap">
-                <select id="project-example-select" aria-label="Select Project Example" data-i18n-aria="aria_proj_example">
-                  <option value="" data-i18n="proj_example_placeholder">Project example...</option>
-                </select>
-              </div>
-
-              <label class="btn btn-ghost" for="multi-file-upload">
-                <span data-i18n="select_files">Select Files</span>
-                <input type="file" id="multi-file-upload" multiple accept=".h,.hpp,.hh,.hxx,.cpp,.cc,.cxx,.c,.rs" hidden />
-              </label>
-
-              <button class="btn btn-ghost" id="select-project-folder-btn" type="button" data-i18n="select_folder">Select Folder</button>
-              <input type="file" id="folder-upload" webkitdirectory directory multiple hidden />
-
-              <button class="btn btn-ghost" id="add-project-file-btn" data-i18n="new_file">+ New File</button>
-            </div>
-          </div>
-
-          <div class="toolbar-right">
-            <button class="btn btn-secondary" id="transpile-btn" title="Ctrl/Cmd + Enter">
-              <span data-i18n="btn_transpile">Transpile</span>
-            </button>
-            <button class="btn btn-primary" id="verify-btn" title="Compile &amp; Compare Outputs (Ctrl/Cmd + Shift + Enter)" data-i18n-title="verify_title">
-              <span data-i18n="btn_verify">Compile &amp; Verify</span>
-            </button>
-          </div>
+    <!-- Command Palette (⌘K) -->
+    <div class="modal-backdrop hidden" id="cmd-palette-backdrop" role="presentation">
+      <div class="cmd-palette" id="cmd-palette" role="dialog" aria-modal="true" aria-label="Command Palette">
+        <div class="cmd-input-row">
+          <svg class="cmd-search-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="11" cy="11" r="7"></circle>
+            <path d="M20 20l-3.5-3.5"></path>
+          </svg>
+          <input type="text" id="cmd-palette-input" placeholder="Search commands, views, or examples..." data-i18n-placeholder="cmd_placeholder" autocomplete="off" />
+          <kbd class="cmd-esc">ESC</kbd>
         </div>
-
-        <!-- Split Code Panes -->
-        <div class="editor-grid" id="drop-zone">
-          <div class="drop-overlay" id="drop-overlay">
-            <div class="drop-box" data-i18n="drop_hint">Drop .cpp / .h / .rs files or a project folder here</div>
-          </div>
-
-          <!-- Source Pane -->
-          <div class="pane">
-            <div class="pane-header">
-              <div class="pane-title">
-                <span class="dot cpp" id="src-dot"></span>
-                <span id="src-pane-label">Source Code (C++)</span>
-              </div>
-              <div class="pane-actions">
-                <span class="meta-chip" id="src-meta">0 lines</span>
-                <button class="btn-mini" id="clear-btn" data-i18n="btn_clear">Clear</button>
-              </div>
-            </div>
-            <div class="source-body">
-              <aside class="file-sidebar hidden" id="file-sidebar" aria-label="Project Files" data-i18n-aria="project_files">
-                <div class="file-sidebar-header">
-                  <span data-i18n="project_files">Project Files</span>
-                  <span class="meta-chip" id="project-file-count">0</span>
-                </div>
-                <div class="file-list" id="project-file-list"></div>
-                <div class="analysis-summary" id="project-analysis-bar"></div>
-              </aside>
-              <div class="code-container">
-                <div class="gutter" id="src-gutter" aria-hidden="true">1</div>
-                <div class="code-stack">
-                  <pre class="code-highlight" id="src-highlight" aria-hidden="true"><code id="src-highlight-code"></code></pre>
-                  <textarea
-                    id="src-editor"
-                    class="code-textarea"
-                    wrap="off"
-                    spellcheck="false"
-                    autocomplete="off"
-                    autocorrect="off"
-                    autocapitalize="off"
-                    placeholder="Write or drag &amp; drop your C++ or Rust code here..."
-                    data-i18n-placeholder="editor_placeholder"
-                  ></textarea>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <!-- Target Pane -->
-          <div class="pane">
-            <div class="pane-header">
-              <div class="pane-title">
-                <span class="dot rust" id="dst-dot"></span>
-                <span id="dst-pane-label">Transpiled Code (Rust)</span>
-              </div>
-              <div class="pane-actions">
-                <label class="toggle-pill toggle-pill-sm" title="Highlight &amp; explain why constructs were translated this way" data-i18n-title="explain_title">
-                  <input type="checkbox" id="explain-mode-toggle" />
-                  <span class="toggle-track"><span class="toggle-thumb"></span></span>
-                  <span class="toggle-label" data-i18n="explain_label">Explain</span>
-                </label>
-                <span class="meta-chip" id="dst-meta">0 lines</span>
-                <button class="btn-mini" id="format-btn" data-i18n="btn_format">Format</button>
-                <button class="btn-mini" id="copy-btn" data-i18n="btn_copy">Copy</button>
-                <button class="btn-mini" id="download-btn" data-i18n="btn_download">Download</button>
-                <button class="btn-mini btn-accent hidden" id="download-zip-btn" data-i18n="btn_download_zip">Download ZIP</button>
-              </div>
-            </div>
-            <div class="output-tabs hidden" id="output-tabs" role="tablist" aria-label="Generated Module Files" data-i18n-aria="aria_output_tabs"></div>
-            <div class="code-container">
-              <div class="gutter" id="dst-gutter" aria-hidden="true">1</div>
-              <div class="code-stack readonly">
-                <pre class="code-highlight" id="dst-highlight"><code id="dst-highlight-code"></code></pre>
-                <div class="explain-popover hidden" id="explain-popover" role="tooltip"></div>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <!-- Verification Drawer -->
-        <div class="verify-drawer hidden" id="verify-drawer">
-          <div class="verify-progress" id="verify-progress"></div>
-          <div class="verify-header">
-            <div class="verify-status-group">
-              <span class="status-pill" id="verify-status-pill">PENDING</span>
-              <span class="verify-times" id="verify-times"></span>
-            </div>
-            <div class="verify-options-group">
-              <label class="verify-opt-check" title="Automatically repair common compiler errors (up to 3 attempts)" data-i18n-title="verify_auto_heal_title">
-                <input type="checkbox" id="verify-auto-heal" />
-                <span data-i18n="verify_auto_heal">Auto-Heal</span>
-              </label>
-              <label class="verify-opt-check" title="Test boundary values (0, -1, 1, INT_MAX, INT_MIN, empty)" data-i18n-title="verify_fuzz_title">
-                <input type="checkbox" id="verify-fuzz-bounds" />
-                <span data-i18n="verify_fuzz_bounds">Fuzz Bounds</span>
-              </label>
-              <label class="verify-opt-check" title="Run C++ ASan/UBSan &amp; Rust Miri (if installed)" data-i18n-title="verify_sanitizers_title">
-                <input type="checkbox" id="verify-sanitizers" />
-                <span data-i18n="verify_sanitizers">Sanitizers</span>
-              </label>
-              <input type="text" id="verify-inputs" class="verify-inputs-field" placeholder="stdin cases (e.g. 5 | 42)" data-i18n-placeholder="verify_inputs_placeholder" />
-              <button class="btn-mini" id="close-verify-btn" data-i18n="btn_close">Close</button>
-            </div>
-          </div>
-          <div class="verify-body" id="verify-body">
-            <div class="verify-extra-box heal-box hidden" id="verify-heal-box"></div>
-            <div class="benchmark-grid hidden" id="benchmark-grid"></div>
-            <div class="verify-extra-box hidden" id="verify-sanitizer-box"></div>
-            <div class="verify-extra-box hidden" id="verify-cases-box"></div>
-            <div class="stdout-grid" id="stdout-grid">
-              <div class="stdout-card">
-                <div class="stdout-label" data-i18n="orig_stdout_label">Original Output (stdout)</div>
-                <pre id="orig-stdout"></pre>
-              </div>
-              <div class="stdout-card">
-                <div class="stdout-label" data-i18n="target_stdout_label">Transpiled Output (stdout)</div>
-                <pre id="target-stdout"></pre>
-              </div>
-            </div>
-            <pre class="error-box hidden" id="verify-error-box"></pre>
-          </div>
-        </div>
-
-        <!-- Telemetry Strip -->
-        <footer class="telemetry-bar">
-          <div class="telemetry-items">
-            <div class="tel-item"><span data-i18n="stat_parse">Parse</span><strong id="stat-parse">—</strong></div>
-            <div class="tel-item"><span data-i18n="stat_pass">Passes</span><strong id="stat-pass">—</strong></div>
-            <div class="tel-item"><span data-i18n="stat_codegen">Codegen</span><strong id="stat-codegen">—</strong></div>
-            <div class="tel-item accent"><span data-i18n="stat_total">Total</span><strong id="stat-total">—</strong></div>
-            <div class="tel-item"><span data-i18n="stat_items">IR Items</span><strong id="stat-items">—</strong></div>
-            <button class="quality-pill hidden" id="quality-badge" type="button" title="Safety / Modernity Score"></button>
-          </div>
-          <div class="quality-popover hidden" id="quality-popover"></div>
-          <div class="tel-status" id="transpile-status" data-i18n="status_ready">Ready</div>
-        </footer>
-      </section>
-
-      <!-- VIEW 2: IR Inspector -->
-      <section class="view" id="view-ir">
-        <div class="toolbar">
-          <div class="toolbar-left">
-            <h2 class="view-title" data-i18n="ir_title">Intermediate Representation (IR) Tree</h2>
-            <span class="meta-chip" id="ir-lang-chip">Source: C++</span>
-          </div>
-          <div class="toolbar-right">
-            <button class="btn btn-secondary" id="refresh-ir-btn" data-i18n="btn_refresh">Refresh</button>
-            <button class="btn btn-ghost" id="copy-ir-btn" data-i18n="btn_copy_ir">Copy IR</button>
-          </div>
-        </div>
-        <div class="ir-panel">
-          <pre id="ir-output" data-i18n="ir_empty">Enter code in the Transpiler tab to inspect IR...</pre>
-        </div>
-      </section>
-
-      <!-- VIEW 2b: Interactive Dependency Graph -->
-      <section class="view" id="view-graph">
-        <div class="toolbar">
-          <div class="toolbar-left">
-            <h2 class="view-title" data-i18n="graph_title">Interactive Dependency Graph</h2>
-            <span class="meta-chip" id="graph-stats-chip">0 nodes · 0 edges</span>
-          </div>
-          <div class="toolbar-right">
-            <div class="graph-legend">
-              <span class="legend-item"><span class="legend-line solid"></span><span data-i18n="graph_legend_dep">Include / Mod</span></span>
-              <span class="legend-item"><span class="legend-line cycle"></span><span data-i18n="graph_legend_cycle">Resolved Cycle</span></span>
-            </div>
-            <button class="btn btn-ghost btn-sm" id="graph-zoom-in">+</button>
-            <button class="btn btn-ghost btn-sm" id="graph-zoom-out">-</button>
-            <button class="btn btn-ghost btn-sm" id="graph-zoom-reset" data-i18n="graph_reset">Reset</button>
-          </div>
-        </div>
-        <div class="graph-workspace">
-          <div class="graph-canvas-wrap" id="graph-canvas-wrap">
-            <div class="graph-empty" id="graph-empty">
-              <p data-i18n="graph_empty_hint">Load a Multi-File project to visualize #include / mod dependencies and resolved circular dependencies.</p>
-              <button class="btn btn-primary" id="graph-load-sample-btn" data-i18n="graph_load_sample">Load Sample Project</button>
-            </div>
-            <svg id="dep-graph-svg" class="hidden" width="100%" height="100%"></svg>
-          </div>
-          <aside class="graph-inspector hidden" id="graph-inspector"></aside>
-        </div>
-      </section>
-
-      <!-- VIEW 2c: Settings Diff -->
-      <section class="view" id="view-diff">
-        <div class="toolbar diff-toolbar">
-          <div class="toolbar-left">
-            <button class="btn btn-ghost btn-sm diff-preset-btn" data-preset="cppstd" data-i18n="diff_preset_cppstd">C++17 vs C++23</button>
-            <button class="btn btn-ghost btn-sm diff-preset-btn" data-preset="strict" data-i18n="diff_preset_strict">Strict Safe: Off vs On</button>
-            <button class="btn btn-ghost btn-sm diff-preset-btn" data-preset="naming" data-i18n="diff_preset_naming">Naming: Preserve vs Idiomatic</button>
-          </div>
-          <div class="toolbar-right">
-            <span class="meta-chip" id="diff-summary-chip">+0 / -0</span>
-            <button class="btn btn-primary" id="run-diff-btn" data-i18n="btn_compare">Compare</button>
-          </div>
-        </div>
-        <div class="diff-config-row">
-          <div class="diff-config-card">
-            <strong data-i18n="diff_config_a">Configuration A (Left)</strong>
-            <div class="diff-config-controls">
-              <select id="diff-a-cppstd">
-                <option value="c++17">C++17</option>
-                <option value="c++20" selected>C++20</option>
-                <option value="c++23">C++23</option>
-              </select>
-              <select id="diff-a-naming">
-                <option value="preserve" selected data-i18n="naming_preserve">Preserve</option>
-                <option value="idiomatic" data-i18n="naming_idiomatic">Idiomatic</option>
-              </select>
-              <label class="verify-opt-check"><input type="checkbox" id="diff-a-strict" /> <span data-i18n="diff_strict_short">Strict Safe</span></label>
-              <span class="meta-chip" id="diff-a-quality">—</span>
-            </div>
-          </div>
-          <div class="diff-config-card">
-            <strong data-i18n="diff_config_b">Configuration B (Right)</strong>
-            <div class="diff-config-controls">
-              <select id="diff-b-cppstd">
-                <option value="c++17">C++17</option>
-                <option value="c++20">C++20</option>
-                <option value="c++23" selected>C++23</option>
-              </select>
-              <select id="diff-b-naming">
-                <option value="preserve" selected data-i18n="naming_preserve">Preserve</option>
-                <option value="idiomatic" data-i18n="naming_idiomatic">Idiomatic</option>
-              </select>
-              <label class="verify-opt-check"><input type="checkbox" id="diff-b-strict" /> <span data-i18n="diff_strict_short">Strict Safe</span></label>
-              <span class="meta-chip" id="diff-b-quality">—</span>
-            </div>
-          </div>
-        </div>
-        <div class="diff-info-note hidden" id="diff-info-note"></div>
-        <div class="diff-table-wrap">
-          <table class="diff-table">
-            <tbody id="diff-tbody">
-              <tr><td colspan="4" class="empty-row" data-i18n="diff_empty">Enter code in Transpiler and click Compare to inspect differences across settings.</td></tr>
-            </tbody>
-          </table>
-        </div>
-      </section>
-
-      <!-- VIEW 2d: Migration Readiness & Risk Audit -->
-      <section class="view" id="view-audit">
-        <div class="toolbar">
-          <div class="toolbar-left">
-            <h2 class="view-title" data-i18n="audit_title">Migration Readiness &amp; Risk Audit</h2>
-          </div>
-          <div class="toolbar-right">
-            <button class="btn btn-secondary" id="audit-editor-btn" data-i18n="audit_btn_editor">Audit Current Editor</button>
-            <button class="btn btn-primary" id="audit-run-btn" data-i18n="audit_btn_run">Audit Folder</button>
-          </div>
-        </div>
-        <div class="batch-controls">
-          <div class="batch-presets">
-            <span class="preset-label" data-i18n="batch_presets">Quick Presets:</span>
-            <button class="btn btn-ghost preset-btn audit-preset-btn" data-path="examples/cpp_to_rust">examples/cpp_to_rust</button>
-            <button class="btn btn-ghost preset-btn audit-preset-btn" data-path="examples/rust_to_cpp">examples/rust_to_cpp</button>
-            <button class="btn btn-ghost preset-btn audit-preset-btn" data-path="examples/v1_4_features">examples/v1_4_features</button>
-            <button class="btn btn-ghost preset-btn audit-preset-btn" data-path="examples/cpp_multifile_project">examples/cpp_multifile_project</button>
-          </div>
-          <div class="batch-form">
-            <label class="field">
-              <span data-i18n="audit_dir_label">Target Path (Folder or File)</span>
-              <div class="path-picker-wrap">
-                <input type="text" id="audit-path-input" class="path-picker-input" value="examples/v1_4_features" />
-                <button type="button" class="path-picker-icon path-picker-btn" id="audit-pick-btn" title="Choose folder" aria-label="Choose folder">📂</button>
-              </div>
-            </label>
-          </div>
-        </div>
-        <div class="kpi-row hidden" id="audit-kpis">
-          <div class="kpi-card"><span data-i18n="audit_kpi_files">Files Scanned</span><strong id="audit-kpi-files">0</strong></div>
-          <div class="kpi-card success"><span data-i18n="audit_kpi_score">Avg. Compatibility</span><strong id="audit-kpi-score">—</strong></div>
-          <div class="kpi-card"><span data-i18n="audit_kpi_diff">Overall Difficulty</span><strong id="audit-kpi-diff">—</strong></div>
-          <div class="kpi-card"><span data-i18n="audit_kpi_risk">High-Risk Files</span><strong id="audit-kpi-risk">0</strong></div>
-        </div>
-        <div class="batch-table-wrap">
-          <table class="batch-table">
-            <thead>
-              <tr>
-                <th data-i18n="audit_th_file">File</th>
-                <th data-i18n="audit_th_lang">Language</th>
-                <th data-i18n="audit_th_score">Score (0–100)</th>
-                <th data-i18n="audit_th_diff">Difficulty</th>
-                <th data-i18n="audit_th_issues">Detected Risks</th>
-              </tr>
-            </thead>
-            <tbody id="audit-tbody">
-              <tr><td colspan="5" class="empty-row" data-i18n="audit_empty">Select a folder or click Audit Current Editor to scan migration readiness.</td></tr>
-            </tbody>
-          </table>
-        </div>
-      </section>
-
-      <!-- VIEW 2e: Example & Benchmark Explorer -->
-      <section class="view" id="view-benchmark">
-        <div class="toolbar">
-          <div class="toolbar-left">
-            <h2 class="view-title" data-i18n="bench_explorer_title">Example &amp; Benchmark Explorer</h2>
-            <span class="status-pill hidden" id="bench-status-pill">—</span>
-          </div>
-          <div class="toolbar-right">
-            <button class="btn btn-primary" id="bench-current-btn" data-i18n="bench_current_btn">Benchmark Current Code</button>
-          </div>
-        </div>
-        <div class="bench-explorer-grid">
-          <aside class="bench-sidebar">
-            <input type="text" id="bench-search-input" class="bench-search" placeholder="Filter examples..." data-i18n-placeholder="bench_search_placeholder" />
-            <div class="bench-cat-pills" id="bench-cat-pills"></div>
-            <div class="bench-example-list" id="bench-example-list"></div>
-          </aside>
-          <div class="bench-main">
-            <div class="bench-empty-card" id="bench-empty-card">
-              <p data-i18n="bench_empty_hint">Select an example from the left or click "Benchmark Current Code" to compare C++ vs Rust compile time, execution speed, and binary size.</p>
-            </div>
-            <div class="bench-charts-wrap hidden" id="bench-charts-wrap">
-              <div class="bench-summary-bar" id="bench-summary-bar"></div>
-              <div class="bench-svg-grid" id="bench-svg-grid"></div>
-              <pre class="error-box hidden" id="bench-error-box"></pre>
-            </div>
-            <div class="batch-table-wrap hidden" id="bench-history-wrap">
-              <table class="batch-table">
-                <thead>
-                  <tr>
-                    <th data-i18n="th_file">Example</th>
-                    <th>C++ (ms / µs / KB)</th>
-                    <th>Rust (ms / µs / KB)</th>
-                    <th data-i18n="th_status">Status</th>
-                  </tr>
-                </thead>
-                <tbody id="bench-history-tbody"></tbody>
-              </table>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <!-- VIEW 3: Batch Transpile -->
-      <section class="view" id="view-batch">
-        <div class="batch-controls">
-          <div class="batch-presets">
-            <span class="preset-label" data-i18n="batch_presets">Quick Presets:</span>
-            <button class="btn btn-ghost preset-btn" data-in="examples/rust_to_cpp" data-out="generated/cpp" data-to="cpp">
-              examples/rust_to_cpp → C++20
-            </button>
-            <button class="btn btn-ghost preset-btn" data-in="examples/cpp_to_rust" data-out="generated/rust" data-to="rust">
-              examples/cpp_to_rust → Rust
-            </button>
-            <button class="btn btn-ghost preset-btn" data-in="examples/cpp_multifile_project" data-out="generated/rust_crate" data-to="rust">
-              examples/cpp_multifile_project → Rust Crate
-            </button>
-            <button class="btn btn-ghost preset-btn" data-in="examples/rust_multifile_project" data-out="generated/cpp_project" data-to="cpp">
-              examples/rust_multifile_project → C++20 Project
-            </button>
-          </div>
-          <div class="batch-form">
-            <label class="field">
-              <span data-i18n="batch_in_label">Input Directory</span>
-              <div class="path-picker-wrap">
-                <input type="text" id="batch-in" class="path-picker-input" value="examples/rust_to_cpp" data-i18n-title="batch_pick_hint" readonly />
-                <span class="path-picker-icon" aria-hidden="true">📂</span>
-              </div>
-            </label>
-            <label class="field">
-              <span data-i18n="batch_out_label">Output Directory</span>
-              <div class="path-picker-wrap">
-                <input type="text" id="batch-out" class="path-picker-input" value="generated/cpp" data-i18n-title="batch_pick_hint" readonly />
-                <span class="path-picker-icon" aria-hidden="true">📂</span>
-              </div>
-            </label>
-            <label class="field small">
-              <span data-i18n="batch_to_label">Target Language</span>
-              <select id="batch-to">
-                <option value="auto" data-i18n="batch_to_auto">Auto</option>
-                <option value="cpp">C++20</option>
-                <option value="rust">Rust</option>
-              </select>
-            </label>
-            <label class="checkbox-field">
-              <input type="checkbox" id="batch-verify" checked />
-              <span data-i18n="btn_verify">Compile &amp; Verify</span>
-            </label>
-            <button class="btn btn-primary" id="run-batch-btn" data-i18n="btn_run_batch">Run Batch</button>
-          </div>
-        </div>
-
-        <div class="kpi-row hidden" id="batch-kpis">
-          <div class="kpi-card"><span data-i18n="kpi_total">Total Files</span><strong id="kpi-total">0</strong></div>
-          <div class="kpi-card success"><span data-i18n="kpi_passed">Passed</span><strong id="kpi-passed">0</strong></div>
-          <div class="kpi-card"><span data-i18n="kpi_avg">Avg. Transpile</span><strong id="kpi-avg">0 µs</strong></div>
-        </div>
-
-        <div class="batch-table-wrap">
-          <table class="batch-table">
-            <thead>
-              <tr>
-                <th data-i18n="th_file">File</th>
-                <th data-i18n="th_output">Output</th>
-                <th data-i18n="th_status">Status</th>
-                <th data-i18n="th_time">Transpile Time</th>
-                <th data-i18n="th_compile">Compile (Original / Target)</th>
-              </tr>
-            </thead>
-            <tbody id="batch-tbody">
-              <tr><td colspan="5" class="empty-row" data-i18n="batch_empty">Click the button above to run a batch transpilation.</td></tr>
-            </tbody>
-          </table>
-        </div>
-      </section>
-    </main>
-  </div>
-
-  <div class="modal-backdrop hidden" id="update-modal-backdrop" role="presentation">
-    <div class="update-modal" id="update-modal" role="dialog" aria-modal="true" aria-labelledby="update-modal-title">
-      <div class="update-modal-accent"></div>
-      <div class="update-modal-header">
-        <div class="update-header-left">
-          <div class="update-icon-badge" aria-hidden="true">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <path d="M12 3v12m0 0l-4-4m4 4l4-4"></path>
-              <path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"></path>
-            </svg>
-          </div>
-          <div>
-            <h2 id="update-modal-title" data-i18n="update_modal_title">Update Available</h2>
-            <div class="update-version-row">
-              <span class="meta-chip" id="update-ver-current">v1.4.5</span>
-              <span class="update-ver-arrow">→</span>
-              <span class="update-ver-pill" id="update-ver-latest">v1.3.0</span>
-              <span class="meta-chip" id="update-meta-chip"></span>
-            </div>
-          </div>
-        </div>
-        <button class="icon-btn update-close-btn" id="update-modal-close" type="button" aria-label="Close" data-i18n-aria="btn_close">&times;</button>
+        <div class="cmd-list" id="cmd-palette-list"></div>
       </div>
-      <div class="update-modal-body">
-        <div class="update-notes-header">
-          <span id="update-notes-heading">What's New</span>
-          <button class="update-gh-link" id="update-github-link" type="button" data-i18n="update_view_github">View on GitHub</button>
+    </div>
+
+    <!-- In-UI New File Modal -->
+    <div class="modal-backdrop hidden" id="new-file-modal-backdrop" role="presentation">
+      <div class="mini-modal" role="dialog" aria-modal="true" aria-labelledby="new-file-modal-title">
+        <div class="mini-modal-header">
+          <strong id="new-file-modal-title" data-i18n="new_file_modal_title">Create Project File</strong>
+          <button class="btn-mini" id="new-file-cancel-btn" type="button" data-i18n="btn_close">Close</button>
         </div>
-        <div class="update-notes-content" id="update-notes-content"></div>
-        <div class="update-progress-wrap hidden" id="update-progress-wrap">
-          <div class="update-progress-top">
-            <span id="update-progress-label"></span>
-            <span class="meta-chip" id="update-progress-pct">0%</span>
-          </div>
-          <div class="update-progress-track">
-            <div class="update-progress-bar" id="update-progress-bar"></div>
-          </div>
+        <div class="mini-modal-body">
+          <label class="field">
+            <span data-i18n="prompt_new_file">New file name (.h, .hpp, or .cpp):</span>
+            <input type="text" id="new-file-name-input" value="helper.h" autocomplete="off" />
+          </label>
         </div>
-        <div class="update-error-box hidden" id="update-error-box"></div>
-      </div>
-      <div class="update-modal-footer">
-        <button class="btn btn-ghost" id="update-skip-btn" type="button" data-i18n="update_btn_skip">Skip This Version</button>
-        <div class="update-footer-right">
-          <button class="btn btn-secondary" id="update-later-btn" type="button" data-i18n="update_btn_later">Remind Me Later</button>
-          <button class="btn btn-primary" id="update-install-btn" type="button" data-i18n="update_btn_install">Install Update</button>
+        <div class="mini-modal-footer">
+          <button class="btn btn-primary btn-sm" id="new-file-confirm-btn" type="button" data-i18n="new_file_create_btn">Create File</button>
         </div>
       </div>
     </div>
-  </div>
 
-  <div class="toast-container" id="toast-container" aria-live="polite"></div>
+    <!-- Update Modal -->
+    <div class="modal-backdrop hidden" id="update-modal-backdrop" role="presentation">
+      <div class="update-modal" id="update-modal" role="dialog" aria-modal="true" aria-labelledby="update-modal-title">
+        <div class="update-modal-accent"></div>
+        <div class="update-modal-header">
+          <div class="update-header-left">
+            <div class="update-icon-badge" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M12 3v12m0 0l-4-4m4 4l4-4"></path>
+                <path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"></path>
+              </svg>
+            </div>
+            <div>
+              <h2 id="update-modal-title" data-i18n="update_modal_title">Update Available</h2>
+              <div class="update-version-row">
+                <span class="meta-chip" id="update-ver-current">v1.5.0</span>
+                <span class="update-ver-arrow">→</span>
+                <span class="update-ver-pill" id="update-ver-latest">v1.5.0</span>
+                <span class="meta-chip" id="update-meta-chip"></span>
+              </div>
+            </div>
+          </div>
+          <button class="icon-btn update-close-btn" id="update-modal-close" type="button" aria-label="Close" data-i18n-aria="btn_close">&times;</button>
+        </div>
+        <div class="update-modal-body">
+          <div class="update-notes-header">
+            <span id="update-notes-heading">What's New</span>
+            <button class="update-gh-link" id="update-github-link" type="button" data-i18n="update_view_github">View on GitHub</button>
+          </div>
+          <div class="update-notes-content" id="update-notes-content"></div>
+          <div class="update-progress-wrap hidden" id="update-progress-wrap">
+            <div class="update-progress-top">
+              <span id="update-progress-label"></span>
+              <span class="meta-chip" id="update-progress-pct">0%</span>
+            </div>
+            <div class="update-progress-track">
+              <div class="update-progress-bar" id="update-progress-bar"></div>
+            </div>
+          </div>
+          <div class="update-error-box hidden" id="update-error-box"></div>
+        </div>
+        <div class="update-modal-footer">
+          <button class="btn btn-ghost" id="update-skip-btn" type="button" data-i18n="update_btn_skip">Skip This Version</button>
+          <div class="update-footer-right">
+            <button class="btn btn-secondary" id="update-later-btn" type="button" data-i18n="update_btn_later">Remind Me Later</button>
+            <button class="btn btn-primary" id="update-install-btn" type="button" data-i18n="update_btn_install">Install Update</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="toast-container" id="toast-container" aria-live="polite"></div>
+  </div>
   <script src="/app.js"></script>
 </body>
 </html>
