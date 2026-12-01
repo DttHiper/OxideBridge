@@ -2201,12 +2201,14 @@ select:focus, input[type="text"]:focus {
   to { transform: scaleX(1); }
 }
 
-/* Slide-Over Settings Drawer */
+/* Settings Popover (anchored next to bottom-left rail button) */
 .settings-popover {
   position: fixed;
-  top: 62px;
-  right: 16px;
+  bottom: 14px;
+  left: 74px;
   width: 340px;
+  max-height: calc(100vh - 28px);
+  overflow-y: auto;
   z-index: 60;
   background: var(--glass);
   backdrop-filter: blur(22px);
@@ -2214,8 +2216,13 @@ select:focus, input[type="text"]:focus {
   border: 1px solid var(--border-strong);
   border-radius: 15px;
   box-shadow: var(--shadow-lg);
-  overflow: hidden;
-  animation: popEnter 200ms var(--ease-spring);
+  transform-origin: bottom left;
+  animation: popEnterFromLeft 200ms var(--ease-spring);
+}
+
+@keyframes popEnterFromLeft {
+  from { opacity: 0; transform: translateX(-8px) scale(0.97); }
+  to { opacity: 1; transform: translateX(0) scale(1); }
 }
 
 .settings-header {
