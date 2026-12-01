@@ -2127,10 +2127,6 @@
       srcEditor.value = srcEditor.value.slice(0, start) + "    " + srcEditor.value.slice(end);
       srcEditor.selectionStart = srcEditor.selectionEnd = start + 4;
       srcEditor.dispatchEvent(new Event("input"));
-    } else if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
-      e.preventDefault();
-      if (e.shiftKey) runVerify();
-      else runTranspile();
     }
   });
 
@@ -3816,26 +3812,49 @@
     }
   });
 
-  document.addEventListener("keydown", (e) => {
-    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+  window.addEventListener("keydown", (e) => {
+    const mod = e.metaKey || e.ctrlKey;
+    const keyLower = (e.key || "").toLowerCase();
+
+    if (mod && (keyLower === "k" || e.code === "KeyK")) {
       e.preventDefault();
+      e.stopPropagation();
       if (cmdPaletteBackdrop && !cmdPaletteBackdrop.classList.contains("hidden")) closeCmdPalette();
       else openCmdPalette();
       return;
     }
-    if ((e.metaKey || e.ctrlKey) && e.key === ",") {
+    if (mod && (e.key === "," || e.code === "Comma")) {
       e.preventDefault();
+      e.stopPropagation();
       settingsDrawer.classList.toggle("hidden");
       return;
     }
-    if ((e.metaKey || e.altKey) && ["1", "2", "3", "4", "5", "6", "7"].includes(e.key)) {
-      const viewKeys = ["transpiler", "ir", "graph", "diff", "audit", "benchmark", "batch"];
-      const idx = parseInt(e.key, 10) - 1;
-      if (viewKeys[idx]) {
-        e.preventDefault();
-        switchView(viewKeys[idx]);
+    if (mod && (e.key === "Enter" || e.code === "Enter")) {
+      const activeEl = document.activeElement;
+      if (activeEl === cmdPaletteInput || activeEl === newFileNameInput || activeEl === auditPathInput) {
+        return;
       }
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.shiftKey) runVerify();
+      else runTranspile();
       return;
+    }
+    if (mod || e.altKey) {
+      const digitMatch = (e.code || "").match(/^Digit([1-7])$/);
+      const digit = ["1", "2", "3", "4", "5", "6", "7"].includes(e.key)
+        ? e.key
+        : (digitMatch ? digitMatch[1] : null);
+      if (digit) {
+        const viewKeys = ["transpiler", "ir", "graph", "diff", "audit", "benchmark", "batch"];
+        const idx = parseInt(digit, 10) - 1;
+        if (viewKeys[idx]) {
+          e.preventDefault();
+          e.stopPropagation();
+          switchView(viewKeys[idx]);
+          return;
+        }
+      }
     }
     if (e.key === "Escape") {
       if (cmdPaletteBackdrop && !cmdPaletteBackdrop.classList.contains("hidden")) closeCmdPalette();
@@ -3845,7 +3864,7 @@
       else if (explainPopover && !explainPopover.classList.contains("hidden")) explainPopover.classList.add("hidden");
       else if (!updateModalBackdrop.classList.contains("hidden")) closeUpdateModal();
     }
-  });
+  }, { capture: true });
 
   // Init
   applyUiLanguage(state.uiLang);
