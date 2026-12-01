@@ -244,6 +244,9 @@ fn test_v1_4_explain_and_benchmark_http_api() {
     let flat = ex_list.get_array("examples").expect("examples array");
     assert!(flat.len() <= 20, "Examples list should stay curated, got {}", flat.len());
     assert!(!cats.iter().any(|c| c.get_str("id") == Some("stress_v1")));
+    let cpp_cnt = flat.iter().filter(|e| e.get_str("from") == Some("cpp")).count();
+    let rs_cnt = flat.iter().filter(|e| e.get_str("from") == Some("rust")).count();
+    assert_eq!(cpp_cnt, rs_cnt, "C++ and Rust curated example counts must match ({} vs {})", cpp_cnt, rs_cnt);
 
     let bench_payload = JsonValue::Object(vec![
         ("path".into(), JsonValue::Str("examples/v1_4_features/01_exceptions_to_result.cpp".into())),

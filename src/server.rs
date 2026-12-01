@@ -298,24 +298,25 @@ fn handle_list_examples() -> Vec<u8> {
             "Rust → C++20",
             &[
                 ("examples/rust_to_cpp/01_basics_and_math.rs", "rust", "cpp"),
+                ("examples/rust_to_cpp/02_control_flow_and_primes.rs", "rust", "cpp"),
+                ("examples/rust_to_cpp/03_collections_and_maps.rs", "rust", "cpp"),
                 ("examples/rust_to_cpp/04_structs_methods_enums.rs", "rust", "cpp"),
+                ("examples/rust_to_cpp/05_algorithms_and_graphs.rs", "rust", "cpp"),
                 ("examples/rust_to_cpp/06_complex_ledger_engine.rs", "rust", "cpp"),
             ],
         ),
         (
             "v1_3",
-            "Concurrency, FFI & Tests",
-            "Eşzamanlılık, FFI & Test",
+            "Concurrency & Atomics",
+            "Eşzamanlılık ve Atomikler",
             &[
                 ("examples/v1_3_features/concurrency_atomics.cpp", "cpp", "rust"),
-                ("examples/v1_3_features/ffi_bridge.h", "cpp", "rust"),
-                ("examples/v1_3_features/unit_tests_gtest.cpp", "cpp", "rust"),
             ],
         ),
         (
             "v1_4",
-            "Exceptions, Zero-Copy & CMake",
-            "İstisnalar, Sıfır Kopya & CMake",
+            "Exceptions & Zero-Copy",
+            "İstisnalar ve Sıfır Kopya",
             &[
                 ("examples/v1_4_features/01_exceptions_to_result.cpp", "cpp", "rust"),
                 ("examples/v1_4_features/02_zero_copy_views.cpp", "cpp", "rust"),
