@@ -1026,6 +1026,9 @@ fn handle_diff(body: &[u8]) -> Vec<u8> {
         if let Some(ns) = ca.get_str("naming_style").and_then(NamingStyle::from_str_name) {
             opts_a.naming_style = ns;
         }
+        if let Some(exc) = ca.get_bool("cpp_exceptions") {
+            opts_a.cpp_exceptions = exc;
+        }
     }
 
     let mut opts_b = TranspileOptions::default();
@@ -1038,6 +1041,9 @@ fn handle_diff(body: &[u8]) -> Vec<u8> {
         }
         if let Some(ns) = cb.get_str("naming_style").and_then(NamingStyle::from_str_name) {
             opts_b.naming_style = ns;
+        }
+        if let Some(exc) = cb.get_bool("cpp_exceptions") {
+            opts_b.cpp_exceptions = exc;
         }
     }
 

@@ -38,7 +38,7 @@ Tek dosya **C++ ↔ Rust** çevirisinin yanı sıra **çift yönlü çoklu dosya
 - **Etkileşimli Stüdyo (v1.5.0 — Kinetic Forge & Bridge Studio)**:
   - **Komut Rayı ve Çift Kutuplu Atmosfer**: Manyetik kayan göstergeli dikey simge rayı, C++ Kobalt ↔ Rust Bakır dinamik ortam ışığı, `⌘K` **Komut Paleti**, yandan açılır Ayarlar çekmecesi ve **Pipeline Spark-Bar** mikrosaniye telemetrisi.
   - **Yeniden Boyutlandırılabilir Kinetik Köprü Omurgası**: Sürüklenebilir bölünmüş paneller, canlı çeviri darbe dalgası, yüzen dil değiştirme küresi ve Satır Eşleme (Source Map) hizalama işareti (`Kaynak ↔ Hedef ↔ IR İnceleyici`).
-  - **Tam Stüdyo Araçları**: Canlı Mod, Tek/Çoklu Dosya modu, **Açıklama Modu (Explain)** (EN/TR baloncuklar), **Denetim (Audit)** sekmesi, **Kıyaslama ve Örnek Gezgini** (hızlanma/boyut oranlı saf SVG yatay çubuk grafikler), eğrisel Bézier **Etkileşimli Bağımlılık Grafiği**, **Ayarlar Arası Diff**, Koyu/Açık tema, **İngilizce / Türkçe** arayüz ve GitHub Releases güncelleyici.
+  - **Tam Stüdyo Araçları**: Canlı Mod, Tek/Çoklu Dosya modu, **Açıklama Modu (Explain)** (EN/TR baloncuklar), **Denetim (Audit)** sekmesi, **Kıyaslama ve Örnek Gezgini** (hızlanma/boyut oranlı saf SVG yatay çubuk grafikler), eğrisel Bézier **Etkileşimli Bağımlılık Grafiği**, **Ayarlar Arası Diff** (renkli `−`/`+` işaretleri, satır içi fark vurgusu, daraltılabilir değişmeyen bloklar, simetrik bölünmüş görünüm, Katı Güvenlik `#![forbid(unsafe_code)]` kod üretimi, `C++ İstisnaları` önayarı ve yöne duyarlı varsayılanlar), Koyu/Açık tema, **İngilizce / Türkçe** arayüz ve GitHub Releases güncelleyici.
 
 ---
 
@@ -179,7 +179,7 @@ cat examples/cpp_to_rust/01_basics_and_math.cpp | ./target/release/oxide-bridge 
 
 ```text
 OxideBridge/
-├── Cargo.toml                  # Paket ve ikili dosya tanımları (v1.5.2)
+├── Cargo.toml                  # Paket ve ikili dosya tanımları (v1.5.3)
 ├── build.rs                    # Windows simge ve sürüm kaynağı gömme
 ├── Makefile                    # Derleme, test ve paketleme hedefleri
 ├── .github/workflows/          # Release iş akışı (macOS & Windows)

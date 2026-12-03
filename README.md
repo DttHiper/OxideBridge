@@ -38,7 +38,7 @@ In addition to single-file **C++ ↔ Rust** transpilation, it supports **bidirec
 - **Interactive Studio UI (v1.5.0 — Kinetic Forge & Bridge Studio)**:
   - **Sculpted Command Rail & Dual-Polarity Atmosphere**: Vertical icon rail with magnetic sliding indicator, dynamic C++ Cobalt ↔ Rust Copper ambient polarity field, `⌘K` **Command Palette**, slide-over Settings drawer, and **Pipeline Spark-Bar** microsecond telemetry.
   - **Resizable Kinetic Bridge Spine**: Drag-to-resize split panes with live transpilation pulse wave, floating swap orb, and Source Map alignment beacon (`Source ↔ Target ↔ IR Inspector`).
-  - **Full Studio Suite**: Live Mode, Single/Multi-File modes, **Explain Mode** (`?` popovers in EN/TR), **Audit** tab, **Benchmark & Example Explorer** (animated pure-SVG horizontal bar charts with speedup/size ratios), curved-Bézier **Interactive Dependency Graph**, **Settings Diff**, Dark/Light themes, **English / Turkish** UI, and GitHub Releases updater.
+  - **Full Studio Suite**: Live Mode, Single/Multi-File modes, **Explain Mode** (`?` popovers in EN/TR), **Audit** tab, **Benchmark & Example Explorer** (animated pure-SVG horizontal bar charts with speedup/size ratios), curved-Bézier **Interactive Dependency Graph**, **Settings Diff** (color-coded `−`/`+` markers, inline token diff highlights, collapsible unchanged hunks, symmetric split view, Strict Safe `#![forbid(unsafe_code)]` codegen, `C++ Exceptions` preset & direction-aware defaults), Dark/Light themes, **English / Turkish** UI, and GitHub Releases updater.
 
 ---
 
@@ -179,7 +179,7 @@ cat examples/cpp_to_rust/01_basics_and_math.cpp | ./target/release/oxide-bridge 
 
 ```text
 OxideBridge/
-├── Cargo.toml                  # Crate & binary definitions (v1.5.2)
+├── Cargo.toml                  # Crate & binary definitions (v1.5.3)
 ├── build.rs                    # Windows icon & version resource embedding
 ├── Makefile                    # Build, test, UI, and packaging targets
 ├── .github/workflows/          # Release workflow (macOS & Windows)

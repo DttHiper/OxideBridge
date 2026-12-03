@@ -17,7 +17,7 @@
 
     <!-- Left Sculpted Command Rail -->
     <aside class="command-rail" aria-label="Primary Navigation" data-i18n-aria="aria_views">
-      <div class="rail-brand" id="rail-brand" title="OxideBridge v1.5.2">
+      <div class="rail-brand" id="rail-brand" title="OxideBridge v1.5.3">
         <svg class="hex-bridge-svg" viewBox="0 0 40 40" fill="none" aria-hidden="true">
           <defs>
             <linearGradient id="hexCobalt" x1="0" y1="0" x2="40" y2="40" gradientUnits="userSpaceOnUse">
@@ -463,8 +463,10 @@
               <button class="btn btn-ghost btn-sm diff-preset-btn" data-preset="cppstd" data-i18n="diff_preset_cppstd">C++17 vs C++23</button>
               <button class="btn btn-ghost btn-sm diff-preset-btn" data-preset="strict" data-i18n="diff_preset_strict">Strict Safe: Off vs On</button>
               <button class="btn btn-ghost btn-sm diff-preset-btn" data-preset="naming" data-i18n="diff_preset_naming">Naming: Preserve vs Idiomatic</button>
+              <button class="btn btn-ghost btn-sm diff-preset-btn" data-preset="exceptions" data-i18n="diff_preset_exc">C++ Exceptions: Off vs On</button>
             </div>
             <div class="toolbar-right">
+              <label class="verify-opt-check diff-context-toggle"><input type="checkbox" id="diff-only-changes" checked /> <span data-i18n="diff_only_changes">Changes Only</span></label>
               <span class="meta-chip" id="diff-summary-chip">+0 / -0</span>
               <button class="btn btn-primary" id="run-diff-btn" data-i18n="btn_compare">Compare</button>
             </div>
@@ -483,6 +485,7 @@
                   <option value="idiomatic" data-i18n="naming_idiomatic">Idiomatic</option>
                 </select>
                 <label class="verify-opt-check"><input type="checkbox" id="diff-a-strict" /> <span data-i18n="diff_strict_short">Strict Safe</span></label>
+                <label class="verify-opt-check"><input type="checkbox" id="diff-a-exc" /> <span data-i18n="diff_exc_short">C++ Exceptions</span></label>
                 <span class="meta-chip" id="diff-a-quality">—</span>
               </div>
             </div>
@@ -498,7 +501,8 @@
                   <option value="preserve" selected data-i18n="naming_preserve">Preserve</option>
                   <option value="idiomatic" data-i18n="naming_idiomatic">Idiomatic</option>
                 </select>
-                <label class="verify-opt-check"><input type="checkbox" id="diff-b-strict" /> <span data-i18n="diff_strict_short">Strict Safe</span></label>
+                <label class="verify-opt-check"><input type="checkbox" id="diff-b-strict" checked /> <span data-i18n="diff_strict_short">Strict Safe</span></label>
+                <label class="verify-opt-check"><input type="checkbox" id="diff-b-exc" /> <span data-i18n="diff_exc_short">C++ Exceptions</span></label>
                 <span class="meta-chip" id="diff-b-quality">—</span>
               </div>
             </div>
@@ -506,8 +510,16 @@
           <div class="diff-info-note hidden" id="diff-info-note"></div>
           <div class="diff-table-wrap">
             <table class="diff-table">
+              <colgroup>
+                <col class="diff-col-ln" />
+                <col class="diff-col-sign" />
+                <col class="diff-col-code" />
+                <col class="diff-col-ln" />
+                <col class="diff-col-sign" />
+                <col class="diff-col-code" />
+              </colgroup>
               <tbody id="diff-tbody">
-                <tr><td colspan="4" class="empty-row" data-i18n="diff_empty">Enter code in Transpiler and click Compare to inspect differences across settings.</td></tr>
+                <tr><td colspan="6" class="empty-row" data-i18n="diff_empty">Enter code in Transpiler and click Compare to inspect differences across settings.</td></tr>
               </tbody>
             </table>
           </div>
@@ -689,7 +701,7 @@
       <div class="settings-header">
         <div class="settings-title-wrap">
           <strong data-i18n="settings_heading">Transpiler Settings</strong>
-          <span class="meta-chip" id="app-version-chip">v1.5.2</span>
+          <span class="meta-chip" id="app-version-chip">v1.5.3</span>
         </div>
         <button class="btn-mini" id="close-settings-btn" data-i18n="btn_close">Close</button>
       </div>
@@ -784,9 +796,9 @@
             <div>
               <h2 id="update-modal-title" data-i18n="update_modal_title">Update Available</h2>
               <div class="update-version-row">
-                <span class="meta-chip" id="update-ver-current">v1.5.2</span>
+                <span class="meta-chip" id="update-ver-current">v1.5.3</span>
                 <span class="update-ver-arrow">→</span>
-                <span class="update-ver-pill" id="update-ver-latest">v1.5.2</span>
+                <span class="update-ver-pill" id="update-ver-latest">v1.5.3</span>
                 <span class="meta-chip" id="update-meta-chip"></span>
               </div>
             </div>

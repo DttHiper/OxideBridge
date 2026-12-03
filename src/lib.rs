@@ -165,7 +165,9 @@ pub fn transpile_with_config(
             opts.emit_header_comment,
             opts.cpp_exceptions,
         ),
-        Language::Rust => backend::rust_gen::generate_rust(&program, &syms),
+        Language::Rust => {
+            backend::rust_gen::generate_rust_with_strict_safe(&program, &syms, opts.strict_safe_rust)
+        }
     };
     let codegen_us = t2.elapsed_us();
     let (source_map, ir_nodes) =

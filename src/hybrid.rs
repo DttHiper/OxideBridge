@@ -221,6 +221,7 @@ pub fn generate_hybrid_project(
             shared_globals: None,
             global_poly_roots: Some(&empty_poly),
             global_variadic_fns: Some(&empty_var),
+            strict_safe: false,
         };
         let mod_code = generate_rust_module(&mod_prog, &syms, &mod_opts);
         out_files.push(ProjectFile {

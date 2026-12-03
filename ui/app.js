@@ -160,12 +160,16 @@
       diff_preset_cppstd: "C++17 vs C++23",
       diff_preset_strict: "Strict Safe: Off vs On",
       diff_preset_naming: "Naming: Preserve vs Idiomatic",
+      diff_preset_exc: "C++ Exceptions: Off vs On",
       btn_compare: "Compare",
       diff_config_a: "Configuration A (Left)",
       diff_config_b: "Configuration B (Right)",
       diff_strict_short: "Strict Safe",
+      diff_exc_short: "C++ Exceptions",
       diff_empty: "Enter code in Transpiler and click Compare to inspect differences across settings.",
-      diff_identical_note: "Output code is identical for both configurations (+0 / -0). Note: C++17/20/23 applies to Rust → C++20, Naming changes non-idiomatic identifiers, and Strict Safe affects the Quality Score.",
+      diff_only_changes: "Changes Only",
+      diff_unchanged_hunk: "unchanged lines — click to expand",
+      diff_identical_note: "Output code is identical for both configurations (+0 / -0). Note: Strict Safe applies to C++ → Rust, C++17/20/23 & C++ Exceptions apply to Rust → C++, and Naming converts non-idiomatic identifiers.",
       setting_auto_format: "Auto-format output (rustfmt / clang-format)",
       setting_strict_safe: "Strict Safe Rust scoring",
       setting_preserve_comments: "Emit generated file header comment",
@@ -460,12 +464,16 @@
       diff_preset_cppstd: "C++17 vs C++23",
       diff_preset_strict: "Katı Güvenlik: Kapalı vs Açık",
       diff_preset_naming: "İsimlendirme: Koru vs İdiyomatik",
+      diff_preset_exc: "C++ İstisnaları: Kapalı vs Açık",
       btn_compare: "Karşılaştır",
       diff_config_a: "Yapılandırma A (Sol)",
       diff_config_b: "Yapılandırma B (Sağ)",
       diff_strict_short: "Katı Güvenlik",
+      diff_exc_short: "C++ İstisnaları",
       diff_empty: "Ayarlar arası farkları görmek için Dönüştürücüye kod girip Karşılaştır'a tıklayın.",
-      diff_identical_note: "Her iki yapılandırma için üretilen kod aynı (+0 / -0). Not: C++17/20/23 yalnızca Rust → C++ yönünü, İsimlendirme idiyomatik olmayan adları, Strict Safe ise Kalite Puanını etkiler.",
+      diff_only_changes: "Sadece Değişiklikler",
+      diff_unchanged_hunk: "değişmeyen satır — genişletmek için tıkla",
+      diff_identical_note: "Her iki yapılandırma için üretilen kod aynı (+0 / -0). Not: Katı Güvenlik C++ → Rust yönünü, C++17/20/23 ve C++ İstisnaları Rust → C++ yönünü, İsimlendirme ise idiyomatik olmayan adları etkiler.",
       setting_cpp_exceptions: "Rust Result → C++ try/catch istisnaları",
       verify_auto_heal: "Otomatik Onar",
       verify_auto_heal_title: "Yaygın derleme hatalarını otomatik onar (en fazla 3 deneme)",
@@ -3241,15 +3249,240 @@
   const diffACppStd = document.getElementById("diff-a-cppstd");
   const diffANaming = document.getElementById("diff-a-naming");
   const diffAStrict = document.getElementById("diff-a-strict");
+  const diffAExc = document.getElementById("diff-a-exc");
   const diffBCppStd = document.getElementById("diff-b-cppstd");
   const diffBNaming = document.getElementById("diff-b-naming");
   const diffBStrict = document.getElementById("diff-b-strict");
+  const diffBExc = document.getElementById("diff-b-exc");
   const diffAQuality = document.getElementById("diff-a-quality");
   const diffBQuality = document.getElementById("diff-b-quality");
   const diffSummaryChip = document.getElementById("diff-summary-chip");
   const diffTbody = document.getElementById("diff-tbody");
   const runDiffBtn = document.getElementById("run-diff-btn");
   const diffInfoNote = document.getElementById("diff-info-note");
+  const diffOnlyChanges = document.getElementById("diff-only-changes");
+  let lastDiffLines = [];
+  let lastDiffTargetLang = null;
+
+  function buildPairedDiffRows(diffLines) {
+    const rows = [];
+    let i = 0;
+    while (i < diffLines.length) {
+      const dl = diffLines[i];
+      if (dl.tag === "equal") {
+        rows.push({
+          kind: "equal",
+          left_line: dl.left_line,
+          right_line: dl.right_line,
+          left_text: dl.left_text || "",
+          right_text: dl.right_text || "",
+        });
+        i += 1;
+        continue;
+      }
+      const dels = [];
+      const ins = [];
+      while (i < diffLines.length && diffLines[i].tag === "delete") {
+        dels.push(diffLines[i]);
+        i += 1;
+      }
+      while (i < diffLines.length && diffLines[i].tag === "insert") {
+        ins.push(diffLines[i]);
+        i += 1;
+      }
+      const count = Math.max(dels.length, ins.length);
+      for (let k = 0; k < count; k += 1) {
+        const d = dels[k];
+        const a = ins[k];
+        if (d && a) {
+          rows.push({
+            kind: "change",
+            left_line: d.left_line,
+            right_line: a.right_line,
+            left_text: d.left_text || "",
+            right_text: a.right_text || "",
+          });
+        } else if (d) {
+          rows.push({
+            kind: "delete",
+            left_line: d.left_line,
+            right_line: null,
+            left_text: d.left_text || "",
+            right_text: "",
+          });
+        } else if (a) {
+          rows.push({
+            kind: "insert",
+            left_line: null,
+            right_line: a.right_line,
+            left_text: "",
+            right_text: a.right_text || "",
+          });
+        }
+      }
+    }
+    return rows;
+  }
+
+  function renderInlineDiffPair(leftStr, rightStr) {
+    if (leftStr === rightStr) {
+      const esc = escapeHtml(leftStr);
+      return [esc, esc];
+    }
+    let p = 0;
+    const minLen = Math.min(leftStr.length, rightStr.length);
+    while (p < minLen && leftStr.charCodeAt(p) === rightStr.charCodeAt(p)) {
+      p += 1;
+    }
+    let s = 0;
+    const maxSuffix = minLen - p;
+    while (
+      s < maxSuffix &&
+      leftStr.charCodeAt(leftStr.length - 1 - s) === rightStr.charCodeAt(rightStr.length - 1 - s)
+    ) {
+      s += 1;
+    }
+    const leftMid = leftStr.slice(p, leftStr.length - s);
+    const rightMid = rightStr.slice(p, rightStr.length - s);
+    const leftHtml =
+      escapeHtml(leftStr.slice(0, p)) +
+      (leftMid ? `<mark class="diff-inline-del">${escapeHtml(leftMid)}</mark>` : "") +
+      escapeHtml(s > 0 ? leftStr.slice(leftStr.length - s) : "");
+    const rightHtml =
+      escapeHtml(rightStr.slice(0, p)) +
+      (rightMid ? `<mark class="diff-inline-add">${escapeHtml(rightMid)}</mark>` : "") +
+      escapeHtml(s > 0 ? rightStr.slice(rightStr.length - s) : "");
+    return [leftHtml, rightHtml];
+  }
+
+  function createDiffRowEl(row) {
+    const tr = document.createElement("tr");
+    tr.className = `diff-row diff-${row.kind}`;
+    let leftCls = "";
+    let rightCls = "";
+    let leftSign = "";
+    let rightSign = "";
+    let leftHtml = escapeHtml(row.left_text);
+    let rightHtml = escapeHtml(row.right_text);
+
+    if (row.kind === "delete") {
+      leftCls = "diff-cell-del";
+      rightCls = "diff-cell-empty";
+      leftSign = "−";
+    } else if (row.kind === "insert") {
+      leftCls = "diff-cell-empty";
+      rightCls = "diff-cell-add";
+      rightSign = "+";
+    } else if (row.kind === "change") {
+      leftCls = "diff-cell-del";
+      rightCls = "diff-cell-add";
+      leftSign = "−";
+      rightSign = "+";
+      [leftHtml, rightHtml] = renderInlineDiffPair(row.left_text, row.right_text);
+    }
+
+    tr.innerHTML = `
+      <td class="diff-ln ${leftCls}">${row.left_line ?? ""}</td>
+      <td class="diff-sign ${leftCls}">${leftSign}</td>
+      <td class="diff-code ${leftCls}">${leftHtml}</td>
+      <td class="diff-ln diff-ln-right ${rightCls}">${row.right_line ?? ""}</td>
+      <td class="diff-sign ${rightCls}">${rightSign}</td>
+      <td class="diff-code ${rightCls}">${rightHtml}</td>
+    `;
+    return tr;
+  }
+
+  function renderDiffTable(diffLines) {
+    if (!diffTbody) return;
+    diffTbody.innerHTML = "";
+    const rows = buildPairedDiffRows(diffLines || []);
+    if (rows.length === 0) {
+      diffTbody.innerHTML = `<tr><td colspan="6" class="empty-row">${escapeHtml(t("diff_empty"))}</td></tr>`;
+      return;
+    }
+
+    const onlyChanges = Boolean(diffOnlyChanges?.checked);
+    const hasChanges = rows.some((r) => r.kind !== "equal");
+    if (!onlyChanges || !hasChanges) {
+      for (const row of rows) {
+        diffTbody.appendChild(createDiffRowEl(row));
+      }
+      return;
+    }
+
+    const CONTEXT = 3;
+    const visible = new Array(rows.length).fill(false);
+    for (let i = 0; i < rows.length; i += 1) {
+      if (rows[i].kind !== "equal") {
+        const start = Math.max(0, i - CONTEXT);
+        const end = Math.min(rows.length - 1, i + CONTEXT);
+        for (let k = start; k <= end; k += 1) {
+          visible[k] = true;
+        }
+      }
+    }
+
+    let i = 0;
+    while (i < rows.length) {
+      if (visible[i]) {
+        diffTbody.appendChild(createDiffRowEl(rows[i]));
+        i += 1;
+      } else {
+        const hiddenStart = i;
+        while (i < rows.length && !visible[i]) {
+          i += 1;
+        }
+        const hiddenRows = rows.slice(hiddenStart, i);
+        if (hiddenRows.length <= 2) {
+          for (const hr of hiddenRows) {
+            diffTbody.appendChild(createDiffRowEl(hr));
+          }
+        } else {
+          const hunkTr = document.createElement("tr");
+          hunkTr.className = "diff-hunk-row";
+          hunkTr.innerHTML = `<td colspan="6">⋯ ${hiddenRows.length} ${escapeHtml(t("diff_unchanged_hunk"))}</td>`;
+          hunkTr.addEventListener("click", () => {
+            const frag = document.createDocumentFragment();
+            for (const hr of hiddenRows) {
+              frag.appendChild(createDiffRowEl(hr));
+            }
+            hunkTr.replaceWith(frag);
+          });
+          diffTbody.appendChild(hunkTr);
+        }
+      }
+    }
+  }
+
+  function getCurrentDiffTargetLang() {
+    return state.mode === "project"
+      ? (state.projectFrom === "cpp" ? "rust" : "cpp")
+      : state.to;
+  }
+
+  function syncDiffDefaultsForDirection(targetLang) {
+    if (lastDiffTargetLang === targetLang) return;
+    lastDiffTargetLang = targetLang;
+    if (targetLang === "rust") {
+      if (diffACppStd) diffACppStd.value = "c++20";
+      if (diffBCppStd) diffBCppStd.value = "c++20";
+      if (diffANaming) diffANaming.value = "preserve";
+      if (diffBNaming) diffBNaming.value = "preserve";
+      if (diffAStrict) diffAStrict.checked = false;
+      if (diffBStrict) diffBStrict.checked = true;
+      if (diffAExc) diffAExc.checked = false;
+      if (diffBExc) diffBExc.checked = false;
+    } else {
+      if (diffACppStd) diffACppStd.value = "c++17";
+      if (diffBCppStd) diffBCppStd.value = "c++23";
+      if (diffANaming) diffANaming.value = "preserve";
+      if (diffBNaming) diffBNaming.value = "idiomatic";
+      if (diffAStrict) diffAStrict.checked = false;
+      if (diffBStrict) diffBStrict.checked = false;
+      if (diffAExc) diffAExc.checked = false;
+      if (diffBExc) diffBExc.checked = false;
+    }
+  }
 
   async function runDiff() {
     const isMulti = state.mode === "project";
@@ -3262,16 +3495,20 @@
       toast(t("verify_proj_enter"), "err");
       return;
     }
+    const targetLang = isMulti ? (state.projectFrom === "cpp" ? "rust" : "cpp") : state.to;
+    syncDiffDefaultsForDirection(targetLang);
     const payload = {
       config_a: {
         cpp_std: diffACppStd?.value || "c++17",
         naming_style: diffANaming?.value || "preserve",
         strict_safe: Boolean(diffAStrict?.checked),
+        cpp_exceptions: Boolean(diffAExc?.checked),
       },
       config_b: {
         cpp_std: diffBCppStd?.value || "c++23",
         naming_style: diffBNaming?.value || "preserve",
         strict_safe: Boolean(diffBStrict?.checked),
+        cpp_exceptions: Boolean(diffBExc?.checked),
       },
     };
     if (isMulti) {
@@ -3297,7 +3534,7 @@
         diffBQuality.textContent = `${data.right_quality.grade} (${data.right_quality.score}/100)`;
       }
       if (diffSummaryChip && data.stats) {
-        diffSummaryChip.textContent = `+${data.stats.added} / -${data.stats.removed}`;
+        diffSummaryChip.innerHTML = `<span class="diff-stat-add">+${data.stats.added}</span> / <span class="diff-stat-del">-${data.stats.removed}</span>`;
         if (diffInfoNote) {
           if ((data.stats.added || 0) === 0 && (data.stats.removed || 0) === 0) {
             diffInfoNote.textContent = t("diff_identical_note");
@@ -3307,32 +3544,27 @@
           }
         }
       }
-      if (diffTbody) {
-        diffTbody.innerHTML = "";
-        for (const dl of data.diff_lines || []) {
-          const tr = document.createElement("tr");
-          tr.className = `diff-row diff-${dl.tag}`;
-          tr.innerHTML = `
-            <td class="diff-ln">${dl.left_line ?? ""}</td>
-            <td class="diff-code">${escapeHtml(dl.left_text || "")}</td>
-            <td class="diff-ln">${dl.right_line ?? ""}</td>
-            <td class="diff-code">${escapeHtml(dl.right_text || "")}</td>
-          `;
-          diffTbody.appendChild(tr);
-        }
-      }
+      lastDiffLines = data.diff_lines || [];
+      renderDiffTable(lastDiffLines);
     } catch (_) {
       toast(t("status_conn_err"), "err");
     }
   }
 
   runDiffBtn?.addEventListener("click", runDiff);
-  [diffACppStd, diffANaming, diffAStrict, diffBCppStd, diffBNaming, diffBStrict].forEach((el) => {
-    el?.addEventListener("change", runDiff);
+  diffOnlyChanges?.addEventListener("change", () => renderDiffTable(lastDiffLines));
+  [diffACppStd, diffANaming, diffAStrict, diffAExc, diffBCppStd, diffBNaming, diffBStrict, diffBExc].forEach((el) => {
+    el?.addEventListener("change", () => {
+      lastDiffTargetLang = getCurrentDiffTargetLang();
+      runDiff();
+    });
   });
   document.querySelectorAll(".diff-preset-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
+      lastDiffTargetLang = getCurrentDiffTargetLang();
       const p = btn.dataset.preset;
+      if (diffAExc) diffAExc.checked = false;
+      if (diffBExc) diffBExc.checked = false;
       if (p === "cppstd") {
         if (diffACppStd) diffACppStd.value = "c++17";
         if (diffBCppStd) diffBCppStd.value = "c++23";
@@ -3354,6 +3586,15 @@
         if (diffBNaming) diffBNaming.value = "idiomatic";
         if (diffAStrict) diffAStrict.checked = false;
         if (diffBStrict) diffBStrict.checked = false;
+      } else if (p === "exceptions") {
+        if (diffACppStd) diffACppStd.value = "c++20";
+        if (diffBCppStd) diffBCppStd.value = "c++20";
+        if (diffANaming) diffANaming.value = "preserve";
+        if (diffBNaming) diffBNaming.value = "preserve";
+        if (diffAStrict) diffAStrict.checked = false;
+        if (diffBStrict) diffBStrict.checked = false;
+        if (diffAExc) diffAExc.checked = false;
+        if (diffBExc) diffBExc.checked = true;
       }
       runDiff();
     });

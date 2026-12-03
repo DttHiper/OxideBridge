@@ -354,3 +354,171 @@ fn test_v1_4_4_diff_api_and_multifile_mode() {
         b
     );
 }
+
+#[test]
+fn test_v1_5_3_diff_all_presets_and_strict_safe_codegen() {
+    // 1. C++ -> Rust: Strict Safe Off vs On on real example file
+    let cpp_code = std::fs::read_to_string("examples/cpp_to_rust/01_basics_and_math.cpp").unwrap();
+    let payload_strict = JsonValue::Object(vec![
+        ("code".into(), JsonValue::Str(cpp_code)),
+        ("from".into(), JsonValue::Str("cpp".into())),
+        ("to".into(), JsonValue::Str("rust".into())),
+        (
+            "config_a".into(),
+            JsonValue::Object(vec![
+                ("cpp_std".into(), JsonValue::Str("c++20".into())),
+                ("naming_style".into(), JsonValue::Str("preserve".into())),
+                ("strict_safe".into(), JsonValue::Bool(false)),
+            ]),
+        ),
+        (
+            "config_b".into(),
+            JsonValue::Object(vec![
+                ("cpp_std".into(), JsonValue::Str("c++20".into())),
+                ("naming_style".into(), JsonValue::Str("preserve".into())),
+                ("strict_safe".into(), JsonValue::Bool(true)),
+            ]),
+        ),
+    ])
+    .to_json_string();
+    let (h, b) = http_post("/api/diff", &payload_strict);
+    assert!(h.contains("200 OK"));
+    let d = parse_json(&b).unwrap();
+    assert_eq!(d.get_bool("ok"), Some(true));
+    assert!(
+        d.get("stats").and_then(|s| s.get_number("added")).unwrap_or(0.0) >= 2.0,
+        "Expected Strict Safe Off vs On diff on C++ example: {}",
+        b
+    );
+    let strict_rust = d.get_str("right_code").unwrap_or("");
+    assert!(strict_rust.contains("#![forbid(unsafe_code)]"));
+
+    // Verify strict-safe generated Rust compiles with rustc
+    let tmp_dir = std::env::temp_dir().join("oxidebridge_v153_strict_test");
+    let _ = std::fs::create_dir_all(&tmp_dir);
+    let rs_path = tmp_dir.join("strict_safe.rs");
+    let bin_path = tmp_dir.join("strict_safe_bin");
+    std::fs::write(&rs_path, strict_rust).unwrap();
+    let rustc_out = std::process::Command::new("rustc")
+        .arg(&rs_path)
+        .arg("-o")
+        .arg(&bin_path)
+        .output()
+        .expect("run rustc");
+    assert!(
+        rustc_out.status.success(),
+        "Strict-safe Rust failed to compile: {}",
+        String::from_utf8_lossy(&rustc_out.stderr)
+    );
+    let _ = std::fs::remove_dir_all(&tmp_dir);
+
+    // 2. Rust -> C++: C++17 vs C++23 and Naming Preserve vs Idiomatic
+    let rs_code = std::fs::read_to_string("examples/rust_to_cpp/01_basics_and_math.rs").unwrap();
+    let payload_cppstd = JsonValue::Object(vec![
+        ("code".into(), JsonValue::Str(rs_code.clone())),
+        ("from".into(), JsonValue::Str("rust".into())),
+        ("to".into(), JsonValue::Str("cpp".into())),
+        (
+            "config_a".into(),
+            JsonValue::Object(vec![
+                ("cpp_std".into(), JsonValue::Str("c++17".into())),
+                ("naming_style".into(), JsonValue::Str("preserve".into())),
+                ("strict_safe".into(), JsonValue::Bool(false)),
+            ]),
+        ),
+        (
+            "config_b".into(),
+            JsonValue::Object(vec![
+                ("cpp_std".into(), JsonValue::Str("c++23".into())),
+                ("naming_style".into(), JsonValue::Str("idiomatic".into())),
+                ("strict_safe".into(), JsonValue::Bool(false)),
+            ]),
+        ),
+    ])
+    .to_json_string();
+    let (_, b2) = http_post("/api/diff", &payload_cppstd);
+    let d2 = parse_json(&b2).unwrap();
+    assert!(
+        d2.get("stats").and_then(|s| s.get_number("added")).unwrap_or(0.0) >= 5.0,
+        "Expected Rust -> C++ diff: {}",
+        b2
+    );
+
+    // 3. Rust -> C++: C++ Exceptions Off vs On
+    let exc_code = std::fs::read_to_string("examples/v1_4_features/03_result_to_cpp_exceptions.rs").unwrap();
+    let payload_exc = JsonValue::Object(vec![
+        ("code".into(), JsonValue::Str(exc_code)),
+        ("from".into(), JsonValue::Str("rust".into())),
+        ("to".into(), JsonValue::Str("cpp".into())),
+        (
+            "config_a".into(),
+            JsonValue::Object(vec![
+                ("cpp_std".into(), JsonValue::Str("c++20".into())),
+                ("naming_style".into(), JsonValue::Str("preserve".into())),
+                ("cpp_exceptions".into(), JsonValue::Bool(false)),
+            ]),
+        ),
+        (
+            "config_b".into(),
+            JsonValue::Object(vec![
+                ("cpp_std".into(), JsonValue::Str("c++20".into())),
+                ("naming_style".into(), JsonValue::Str("preserve".into())),
+                ("cpp_exceptions".into(), JsonValue::Bool(true)),
+            ]),
+        ),
+    ])
+    .to_json_string();
+    let (_, b3) = http_post("/api/diff", &payload_exc);
+    let d3 = parse_json(&b3).unwrap();
+    assert!(
+        d3.get("stats").and_then(|s| s.get_number("added")).unwrap_or(0.0) >= 5.0,
+        "Expected C++ Exceptions diff: {}",
+        b3
+    );
+
+    // 4. Multi-file C++ -> Rust: Strict Safe Off vs On + Naming
+    let mut files_vec = Vec::new();
+    for entry in std::fs::read_dir("examples/cpp_multifile_project").unwrap() {
+        let entry = entry.unwrap();
+        let path = entry.path();
+        if path.is_file() {
+            let name = path.file_name().unwrap().to_string_lossy().to_string();
+            let content = std::fs::read_to_string(&path).unwrap();
+            files_vec.push(JsonValue::Object(vec![
+                ("path".into(), JsonValue::Str(name)),
+                ("content".into(), JsonValue::Str(content)),
+            ]));
+        }
+    }
+    let files_json = JsonValue::Array(files_vec);
+    let payload_multi = JsonValue::Object(vec![
+        ("project_name".into(), JsonValue::Str("cpp_multifile_project".into())),
+        ("from".into(), JsonValue::Str("cpp".into())),
+        ("to".into(), JsonValue::Str("rust".into())),
+        ("files".into(), files_json),
+        (
+            "config_a".into(),
+            JsonValue::Object(vec![
+                ("cpp_std".into(), JsonValue::Str("c++20".into())),
+                ("naming_style".into(), JsonValue::Str("preserve".into())),
+                ("strict_safe".into(), JsonValue::Bool(false)),
+            ]),
+        ),
+        (
+            "config_b".into(),
+            JsonValue::Object(vec![
+                ("cpp_std".into(), JsonValue::Str("c++20".into())),
+                ("naming_style".into(), JsonValue::Str("idiomatic".into())),
+                ("strict_safe".into(), JsonValue::Bool(true)),
+            ]),
+        ),
+    ])
+    .to_json_string();
+    let (_, b4) = http_post("/api/diff", &payload_multi);
+    let d4 = parse_json(&b4).unwrap();
+    assert!(
+        d4.get("stats").and_then(|s| s.get_number("added")).unwrap_or(0.0) >= 7.0,
+        "Expected multi-file Strict Safe + Naming diff: {}",
+        b4
+    );
+}

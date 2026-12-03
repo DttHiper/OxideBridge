@@ -939,7 +939,7 @@ pub fn transpile_cpp_project_with_options(
             .cloned()
             .collect();
 
-        let opts = RustModuleOptions {
+        let mod_opts = RustModuleOptions {
             is_module: true,
             is_main_module: is_main,
             mod_decls: if is_main { &non_main_mods } else { &[] },
@@ -947,8 +947,9 @@ pub fn transpile_cpp_project_with_options(
             shared_globals: Some(&mod_globals),
             global_poly_roots: Some(&global_poly_roots),
             global_variadic_fns: Some(&global_variadic_fns),
+            strict_safe: opts.strict_safe_rust,
         };
-        let code = generate_rust_module(&prog, &mod_syms, &opts);
+        let code = generate_rust_module(&prog, &mod_syms, &mod_opts);
         let rel_path = if is_main {
             "src/main.rs".to_string()
         } else {

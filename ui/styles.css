@@ -1869,7 +1869,6 @@ select:focus, input[type="text"]:focus {
 }
 
 .diff-table-wrap, .batch-table-wrap {
-  flex: 1;
   min-height: 0;
   background: var(--surface);
   border: 1px solid var(--border);
@@ -1878,32 +1877,156 @@ select:focus, input[type="text"]:focus {
   box-shadow: var(--shadow);
 }
 
+.batch-table-wrap {
+  flex: 1;
+}
+
+.diff-table-wrap {
+  flex: 0 1 auto;
+  max-height: 100%;
+}
+
+.diff-context-toggle {
+  margin-right: 4px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.diff-stat-add {
+  color: var(--ok);
+  font-weight: 700;
+}
+
+.diff-stat-del {
+  color: var(--err);
+  font-weight: 700;
+}
+
 .diff-table {
   width: 100%;
+  table-layout: fixed;
   border-collapse: collapse;
   font-family: var(--mono);
   font-size: 12px;
+  line-height: 1.55;
 }
 
+.diff-col-ln { width: 42px; }
+.diff-col-sign { width: 22px; }
+.diff-col-code { width: calc(50% - 64px); }
+
 .diff-ln {
-  width: 42px;
   text-align: right;
-  padding: 2px 8px;
+  padding: 2px 6px;
   color: var(--text-muted);
-  opacity: 0.55;
-  border-right: 1px solid var(--border);
+  opacity: 0.6;
   user-select: none;
+  vertical-align: top;
+  font-size: 11px;
+}
+
+.diff-ln-right {
+  border-left: 1px solid var(--border-strong);
+}
+
+.diff-sign {
+  text-align: center;
+  padding: 2px 2px;
+  font-weight: 700;
+  user-select: none;
+  vertical-align: top;
+  border-right: 1px solid var(--border);
 }
 
 .diff-code {
   padding: 2px 10px;
-  white-space: pre;
-  width: 50%;
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+  vertical-align: top;
 }
 
-.diff-row.diff-add .diff-code:last-child { background: rgba(16, 185, 129, 0.13); }
-.diff-row.diff-del .diff-code:nth-child(2) { background: rgba(244, 63, 94, 0.13); }
-.diff-row.diff-chg .diff-code { background: rgba(245, 158, 11, 0.1); }
+.diff-cell-del.diff-code {
+  background: rgba(244, 63, 94, 0.16);
+}
+.diff-cell-del.diff-sign {
+  background: rgba(244, 63, 94, 0.22);
+  color: var(--err);
+}
+.diff-cell-del.diff-ln {
+  background: rgba(244, 63, 94, 0.22);
+  color: var(--err);
+  opacity: 0.95;
+  box-shadow: inset 3px 0 0 var(--err);
+}
+
+.diff-cell-add.diff-code {
+  background: rgba(16, 185, 129, 0.16);
+}
+.diff-cell-add.diff-sign {
+  background: rgba(16, 185, 129, 0.22);
+  color: var(--ok);
+}
+.diff-cell-add.diff-ln {
+  background: rgba(16, 185, 129, 0.22);
+  color: var(--ok);
+  opacity: 0.95;
+  box-shadow: inset 3px 0 0 var(--ok);
+}
+
+.diff-cell-empty {
+  background: repeating-linear-gradient(
+    -45deg,
+    transparent,
+    transparent 5px,
+    rgba(148, 163, 184, 0.05) 5px,
+    rgba(148, 163, 184, 0.05) 10px
+  );
+}
+
+.diff-inline-del {
+  background: rgba(244, 63, 94, 0.36);
+  color: inherit;
+  border-radius: 3px;
+  padding: 0 2px;
+  box-shadow: 0 0 0 1px rgba(244, 63, 94, 0.35);
+}
+
+.diff-inline-add {
+  background: rgba(16, 185, 129, 0.36);
+  color: inherit;
+  border-radius: 3px;
+  padding: 0 2px;
+  box-shadow: 0 0 0 1px rgba(16, 185, 129, 0.35);
+}
+
+.diff-hunk-row td {
+  background: var(--surface-2);
+  color: var(--text-muted);
+  font-family: var(--sans);
+  font-size: 11.5px;
+  padding: 5px 12px;
+  text-align: center;
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  cursor: pointer;
+  user-select: none;
+  transition: background 140ms ease, color 140ms ease;
+}
+
+.diff-hunk-row:hover td {
+  background: var(--surface-3);
+  color: var(--accent);
+}
+
+[data-theme="light"] .diff-cell-del.diff-code { background: rgba(225, 29, 72, 0.11); }
+[data-theme="light"] .diff-cell-del.diff-sign,
+[data-theme="light"] .diff-cell-del.diff-ln { background: rgba(225, 29, 72, 0.16); }
+[data-theme="light"] .diff-cell-add.diff-code { background: rgba(5, 150, 105, 0.11); }
+[data-theme="light"] .diff-cell-add.diff-sign,
+[data-theme="light"] .diff-cell-add.diff-ln { background: rgba(5, 150, 105, 0.16); }
+[data-theme="light"] .diff-inline-del { background: rgba(225, 29, 72, 0.24); }
+[data-theme="light"] .diff-inline-add { background: rgba(5, 150, 105, 0.24); }
 
 /* Batch & Audit Shared Controls, KPIs & Tables */
 .batch-controls {

@@ -1,6 +1,6 @@
 [package]
 name = "oxide_bridge"
-version = "1.5.2"
+version = "1.5.3"
 edition = "2021"
 description = "Fast, zero-dependency bidirectional C++ <-> Rust source-to-source transpiler"
 
