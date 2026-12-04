@@ -3,7 +3,7 @@
 [![Release](https://img.shields.io/github/v/release/DttHiper/OxideBridge?style=flat-square&color=fb923c)](https://github.com/DttHiper/OxideBridge/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-38bdf8?style=flat-square)](LICENSE)
 [![Zero Dependencies](https://img.shields.io/badge/dependencies-zero%20(pure%20Rust%20std)-10b981?style=flat-square)](Cargo.toml)
-[![Platforms](https://img.shields.io/badge/platforms-macOS%20%7C%20Windows%20%7C%20Linux-a78bfa?style=flat-square)](https://github.com/DttHiper/OxideBridge/releases)
+[![Platforms](https://img.shields.io/badge/platforms-macOS%20%7C%20Windows-a78bfa?style=flat-square)](https://github.com/DttHiper/OxideBridge/releases)
 [![Downloads](https://img.shields.io/github/downloads/DttHiper/OxideBridge/total?style=flat-square&color=0ea5e9)](https://github.com/DttHiper/OxideBridge/releases)
 
 **English** | [Türkçe](README.tr.md)

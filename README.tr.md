@@ -3,7 +3,7 @@
 [![Sürüm](https://img.shields.io/github/v/release/DttHiper/OxideBridge?style=flat-square&color=fb923c&label=s%C3%BCr%C3%BCm)](https://github.com/DttHiper/OxideBridge/releases)
 [![Lisans: MIT](https://img.shields.io/badge/Lisans-MIT-38bdf8?style=flat-square)](LICENSE)
 [![Sıfır Bağımlılık](https://img.shields.io/badge/ba%C4%9F%C4%B1ml%C4%B1l%C4%B1k-s%C4%B1f%C4%B1r%20(saf%20Rust%20std)-10b981?style=flat-square)](Cargo.toml)
-[![Platformlar](https://img.shields.io/badge/platformlar-macOS%20%7C%20Windows%20%7C%20Linux-a78bfa?style=flat-square)](https://github.com/DttHiper/OxideBridge/releases)
+[![Platformlar](https://img.shields.io/badge/platformlar-macOS%20%7C%20Windows-a78bfa?style=flat-square)](https://github.com/DttHiper/OxideBridge/releases)
 [![İndirmeler](https://img.shields.io/github/downloads/DttHiper/OxideBridge/total?style=flat-square&color=0ea5e9&label=indirme)](https://github.com/DttHiper/OxideBridge/releases)
 
 [English](README.md) | **Türkçe**
