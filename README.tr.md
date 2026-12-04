@@ -1,5 +1,11 @@
 # OxideBridge
 
+[![Sürüm](https://img.shields.io/github/v/release/DttHiper/OxideBridge?style=flat-square&color=fb923c&label=s%C3%BCr%C3%BCm)](https://github.com/DttHiper/OxideBridge/releases)
+[![Lisans: MIT](https://img.shields.io/badge/Lisans-MIT-38bdf8?style=flat-square)](LICENSE)
+[![Sıfır Bağımlılık](https://img.shields.io/badge/ba%C4%9F%C4%B1ml%C4%B1l%C4%B1k-s%C4%B1f%C4%B1r%20(saf%20Rust%20std)-10b981?style=flat-square)](Cargo.toml)
+[![Platformlar](https://img.shields.io/badge/platformlar-macOS%20%7C%20Windows%20%7C%20Linux-a78bfa?style=flat-square)](https://github.com/DttHiper/OxideBridge/releases)
+[![İndirmeler](https://img.shields.io/github/downloads/DttHiper/OxideBridge/total?style=flat-square&color=0ea5e9&label=indirme)](https://github.com/DttHiper/OxideBridge/releases)
+
 [English](README.md) | **Türkçe**
 
 **OxideBridge**, harici bağımlılığı olmayan (yalnızca Rust `std` tabanlı), hızlı ve çift yönlü (**C++20 ↔ Rust**) bir kaynak kod dönüştürücü (transpiler) ve masaüstü stüdyo uygulamasıdır.
@@ -180,6 +186,7 @@ cat examples/cpp_to_rust/01_basics_and_math.cpp | ./target/release/oxide-bridge 
 ```text
 OxideBridge/
 ├── Cargo.toml                  # Paket ve ikili dosya tanımları (v1.5.3)
+├── LICENSE                     # MIT Lisansı
 ├── build.rs                    # Windows simge ve sürüm kaynağı gömme
 ├── Makefile                    # Derleme, test ve paketleme hedefleri
 ├── .github/workflows/          # Release iş akışı (macOS & Windows)
@@ -193,3 +200,9 @@ OxideBridge/
 ├── tests/                      # Entegrasyon ve uçtan uca doğrulama testleri
 └── scripts/                    # Python E2E doğrulama betiği
 ```
+
+---
+
+## Lisans
+
+OxideBridge, [MIT Lisansı](LICENSE) altında dağıtılmaktadır.
