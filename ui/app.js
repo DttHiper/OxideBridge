@@ -10,6 +10,9 @@
       aria_example: "Select Example",
       aria_proj_example: "Select Project Example",
       aria_output_tabs: "Generated Module Files",
+      nav_group_studio: "Studio",
+      nav_group_analysis: "Analysis",
+      sidebar_toggle_title: "Toggle sidebar (⌘B)",
       nav_transpiler: "Transpiler",
       nav_ir: "IR Inspector",
       nav_graph: "Dependency Graph",
@@ -24,9 +27,9 @@
       mode_single: "Single File",
       mode_project: "Multi-File",
       swap_title: "Swap Languages",
-      example_placeholder: "Load example...",
+      example_placeholder: "Load example",
       open_file: "Open File",
-      proj_example_placeholder: "Project example...",
+      proj_example_placeholder: "Project example",
       select_files: "Select Files",
       select_folder: "Select Folder",
       new_file: "+ New File",
@@ -36,9 +39,9 @@
       drop_hint: "Drop .cpp / .h / .rs files or a project folder here",
       btn_clear: "Clear",
       project_files: "Project Files",
-      editor_placeholder: "Write or drag & drop your C++ or Rust code here...",
+      editor_placeholder: "Write or drag & drop your C++ or Rust code here",
       btn_copy: "Copy",
-      btn_copied: "Copied ✓",
+      btn_copied: "Copied",
       btn_download: "Download",
       btn_download_zip: "Download ZIP",
       btn_close: "Close",
@@ -58,10 +61,10 @@
       ir_title: "Intermediate Representation (IR) Tree",
       btn_refresh: "Refresh",
       btn_copy_ir: "Copy IR",
-      ir_empty: "Enter code in the Transpiler tab to inspect IR...",
+      ir_empty: "Enter code in the Transpiler tab to inspect IR",
       ir_err: "Error",
       ir_conn_err: "Connection error",
-      batch_presets: "Quick Presets:",
+      batch_presets: "Presets",
       batch_in_label: "Input Directory",
       batch_out_label: "Output Directory",
       batch_pick_in_title: "Select Input Directory",
@@ -93,19 +96,19 @@
       rs_examples_group: "Rust → C++20 Examples",
       multi_file_tag: "Multi-File",
       verify_enter_code: "Enter code first before verifying.",
-      verify_compiling: "COMPILING...",
-      verify_proj_compiling: "COMPILING PROJECT...",
-      verify_err_pill: "ERROR ✕",
-      verify_pass_pill: "VERIFIED ✓",
-      verify_fail_pill: "VERIFICATION FAILED ✕",
-      verify_conn_pill: "CONNECTION ERROR",
+      verify_compiling: "Compiling",
+      verify_proj_compiling: "Compiling project",
+      verify_err_pill: "Error",
+      verify_pass_pill: "Verified",
+      verify_fail_pill: "Verification failed",
+      verify_conn_pill: "Connection error",
       verify_unknown_err: "Unknown error",
       verify_mismatch: "Output mismatch",
       verify_empty_out: "(empty output)",
       verify_times_single: "Original: {orig}ms · Target: {target}ms",
       verify_times_proj: "C++20: {orig}ms · Rust Crate: {target}ms",
-      verify_pass_toast: "Compilation and output verification passed!",
-      verify_proj_pass_toast: "Multi-file compilation and output verification passed!",
+      verify_pass_toast: "Compilation and output verification passed",
+      verify_proj_pass_toast: "Multi-file compilation and output verification passed",
       verify_proj_enter: "Load project files first before verifying.",
       ex_load_fail: "Failed to load example",
       ex_load_err: "Error loading example",
@@ -119,9 +122,9 @@
       batch_err: "Batch transpile error",
       batch_done: "Batch complete: {passed}/{total} passed",
       batch_conn_err: "Connection error during batch run",
-      pill_verified: "VERIFIED ✓",
-      pill_transpiled: "TRANSPILED ✓",
-      pill_error: "ERROR ✕",
+      pill_verified: "Verified",
+      pill_transpiled: "Transpiled",
+      pill_error: "Error",
       remove_file: "Remove File",
       chip_modules: "Modules",
       chip_guards: "Header Guards",
@@ -129,7 +132,7 @@
       chip_cycles: "Circular Deps",
       cycles_resolved: "{count} resolved",
       items_files: "{count} files",
-      prompt_new_file: "New file name (.h, .hpp, .cpp, or .rs):",
+      prompt_new_file: "New file name (.h, .hpp, .cpp, or .rs)",
       new_file_modal_title: "Create Project File",
       new_file_create_btn: "Create File",
       zip_transpile_first: "Transpile the project before downloading",
@@ -157,6 +160,15 @@
       graph_reset: "Reset",
       graph_empty_hint: "Load a Multi-File project to visualize #include / mod dependencies and resolved circular dependencies.",
       graph_load_sample: "Load Sample Project",
+      graph_kind: "Kind",
+      graph_cycle: "Cycle",
+      graph_cycle_yes: "Yes (Resolved)",
+      graph_cycle_no: "No",
+      graph_depends_on: "Depends on",
+      graph_used_by: "Used by",
+      graph_none: "None",
+      graph_nodes_edges: "{nodes} nodes · {edges} edges",
+      close_label: "Close",
       diff_preset_cppstd: "C++17 vs C++23",
       diff_preset_strict: "Strict Safe: Off vs On",
       diff_preset_naming: "Naming: Preserve vs Idiomatic",
@@ -197,7 +209,7 @@
       update_stage_downloading: "Downloading update package...",
       update_stage_extracting: "Extracting update package...",
       update_stage_installing: "Installing update...",
-      update_stage_restarting: "Update installed! Restarting OxideBridge...",
+      update_stage_restarting: "Update installed. Restarting OxideBridge",
       update_stage_opened_installer: "Installer opened. Follow the window to finish updating.",
       update_install_err: "Update failed: {err}",
       update_skipped_toast: "Skipped {version}. You will be notified on the next release.",
@@ -243,19 +255,19 @@
       explain_cat_polymorphism: "Polymorphism",
       bench_explorer_title: "Example & Benchmark Explorer",
       bench_current_btn: "Benchmark Current Code",
-      bench_search_placeholder: "Filter examples...",
+      bench_search_placeholder: "Filter examples",
       bench_empty_hint: "Select an example from the left or click \"Benchmark Current Code\" to compare C++ vs Rust compile time, execution speed, and binary size.",
       bench_cat_all: "All",
       bench_btn_load: "Load",
       bench_btn_run: "Benchmark",
-      bench_running: "BENCHMARKING...",
+      bench_running: "Running",
       bench_transpile_time: "Transpile: {us} µs",
-      bench_verified_ok: "VERIFIED ✓",
-      bench_verified_fail: "FAILED ✕",
+      bench_verified_ok: "Verified",
+      bench_verified_fail: "Failed",
       cmd_palette_title: "Command Palette (⌘K)",
       cmd_palette_label: "Command Palette",
-      cmd_search_hint: "Quick actions...",
-      cmd_placeholder: "Search commands, views, or examples...",
+      cmd_search_hint: "Search",
+      cmd_placeholder: "Jump to view, action, or example",
       cmd_cat_view: "View",
       cmd_cat_action: "Action",
       cmd_cat_example: "Example",
@@ -274,6 +286,9 @@
       aria_example: "Örnek Kod Seç",
       aria_proj_example: "Proje Örneği Seç",
       aria_output_tabs: "Üretilen Modül Dosyaları",
+      nav_group_studio: "Stüdyo",
+      nav_group_analysis: "Analiz",
+      sidebar_toggle_title: "Kenar çubuğunu aç/kapat (⌘B)",
       nav_transpiler: "Dönüştürücü",
       nav_ir: "IR İnceleyici",
       nav_graph: "Bağımlılık Grafiği",
@@ -288,9 +303,9 @@
       mode_single: "Tek Dosya",
       mode_project: "Çoklu Dosya",
       swap_title: "Dilleri Değiştir",
-      example_placeholder: "Örnek yükle...",
+      example_placeholder: "Örnek yükle",
       open_file: "Dosya Aç",
-      proj_example_placeholder: "Proje örneği...",
+      proj_example_placeholder: "Proje örneği",
       select_files: "Dosyalar Seç",
       select_folder: "Klasör Seç",
       new_file: "+ Yeni Dosya",
@@ -300,9 +315,9 @@
       drop_hint: ".cpp / .h / .rs dosyalarını veya proje klasörünü buraya bırakın",
       btn_clear: "Temizle",
       project_files: "Proje Dosyaları",
-      editor_placeholder: "C++ veya Rust kodunuzu buraya yazın veya sürükleyip bırakın...",
+      editor_placeholder: "C++ veya Rust kodunuzu buraya yazın veya sürükleyip bırakın",
       btn_copy: "Kopyala",
-      btn_copied: "Kopyalandı ✓",
+      btn_copied: "Kopyalandı",
       btn_download: "İndir",
       btn_download_zip: "ZIP İndir",
       btn_close: "Kapat",
@@ -322,10 +337,10 @@
       ir_title: "Ara Temsil (IR) Ağacı",
       btn_refresh: "Yenile",
       btn_copy_ir: "IR Kopyala",
-      ir_empty: "IR görüntülemek için Dönüştürücü sekmesine kod girin...",
+      ir_empty: "IR görüntülemek için Dönüştürücü sekmesine kod girin",
       ir_err: "Hata",
       ir_conn_err: "Bağlantı hatası",
-      batch_presets: "Hızlı Şablonlar:",
+      batch_presets: "Hazır yollar",
       batch_in_label: "Girdi Klasörü",
       batch_out_label: "Çıktı Klasörü",
       batch_pick_in_title: "Girdi Klasörünü Seçin",
@@ -357,19 +372,19 @@
       rs_examples_group: "Rust → C++20 Örnekleri",
       multi_file_tag: "Çoklu Dosya",
       verify_enter_code: "Doğrulamak için önce kod girin.",
-      verify_compiling: "DERLENİYOR...",
-      verify_proj_compiling: "PROJE DERLENİYOR...",
-      verify_err_pill: "HATA ✕",
-      verify_pass_pill: "DOĞRULANDI ✓",
-      verify_fail_pill: "DOĞRULAMA BAŞARISIZ ✕",
-      verify_conn_pill: "BAĞLANTI HATASI",
+      verify_compiling: "Derleniyor",
+      verify_proj_compiling: "Proje derleniyor",
+      verify_err_pill: "Hata",
+      verify_pass_pill: "Doğrulandı",
+      verify_fail_pill: "Doğrulama başarısız",
+      verify_conn_pill: "Bağlantı hatası",
       verify_unknown_err: "Bilinmeyen hata",
       verify_mismatch: "Çıktı uyuşmazlığı",
       verify_empty_out: "(boş çıktı)",
       verify_times_single: "Orijinal: {orig}ms · Hedef: {target}ms",
       verify_times_proj: "C++20: {orig}ms · Rust Crate: {target}ms",
-      verify_pass_toast: "Derleme ve çıktı doğrulaması başarılı!",
-      verify_proj_pass_toast: "Çoklu dosya derleme ve çıktı doğrulaması başarılı!",
+      verify_pass_toast: "Derleme ve çıktı doğrulaması başarılı",
+      verify_proj_pass_toast: "Çoklu dosya derleme ve çıktı doğrulaması başarılı",
       verify_proj_enter: "Doğrulamak için önce proje dosyaları yükleyin.",
       ex_load_fail: "Örnek yüklenemedi",
       ex_load_err: "Örnek yüklenirken hata oluştu",
@@ -383,9 +398,9 @@
       batch_err: "Toplu çeviri hatası",
       batch_done: "Toplu işlem tamamlandı: {passed}/{total} başarılı",
       batch_conn_err: "Toplu işlem sırasında bağlantı hatası",
-      pill_verified: "DOĞRULANDI ✓",
-      pill_transpiled: "ÇEVRİLDİ ✓",
-      pill_error: "HATA ✕",
+      pill_verified: "Doğrulandı",
+      pill_transpiled: "Çevrildi",
+      pill_error: "Hata",
       remove_file: "Dosyayı Kaldır",
       chip_modules: "Modüller",
       chip_guards: "Header Guard",
@@ -393,7 +408,7 @@
       chip_cycles: "Döngüsel Bağ",
       cycles_resolved: "{count} çözüldü",
       items_files: "{count} dosya",
-      prompt_new_file: "Yeni dosya adı (.h, .hpp, .cpp veya .rs):",
+      prompt_new_file: "Yeni dosya adı (.h, .hpp, .cpp veya .rs)",
       new_file_modal_title: "Proje Dosyası Oluştur",
       new_file_create_btn: "Dosya Oluştur",
       zip_transpile_first: "İndirmek için önce projeyi çevirin",
@@ -431,7 +446,7 @@
       update_stage_downloading: "Güncelleme paketi indiriliyor...",
       update_stage_extracting: "Güncelleme paketi açılıyor...",
       update_stage_installing: "Güncelleme kuruluyor...",
-      update_stage_restarting: "Güncelleme kuruldu! OxideBridge yeniden başlatılıyor...",
+      update_stage_restarting: "Güncelleme kuruldu. OxideBridge yeniden başlatılıyor",
       update_stage_opened_installer: "Kurulum paketi açıldı. Güncellemeyi tamamlamak için pencereyi izleyin.",
       update_install_err: "Güncelleme başarısız: {err}",
       update_skipped_toast: "{version} sürümü atlandı. Bir sonraki sürümde tekrar bilgilendirileceksiniz.",
@@ -461,6 +476,15 @@
       graph_reset: "Sıfırla",
       graph_empty_hint: "#include / mod bağımlılıklarını ve çözülen döngüsel bağımlılıkları görselleştirmek için Çoklu Dosya projesi yükleyin.",
       graph_load_sample: "Örnek Proje Yükle",
+      graph_kind: "Tür",
+      graph_cycle: "Döngü",
+      graph_cycle_yes: "Evet (Çözüldü)",
+      graph_cycle_no: "Hayır",
+      graph_depends_on: "Bağımlılıkları",
+      graph_used_by: "Kullananlar",
+      graph_none: "Yok",
+      graph_nodes_edges: "{nodes} düğüm · {edges} kenar",
+      close_label: "Kapat",
       diff_preset_cppstd: "C++17 vs C++23",
       diff_preset_strict: "Katı Güvenlik: Kapalı vs Açık",
       diff_preset_naming: "İsimlendirme: Koru vs İdiyomatik",
@@ -507,19 +531,19 @@
       explain_cat_polymorphism: "Çok Biçimlilik",
       bench_explorer_title: "Örnek ve Kıyaslama Gezgini",
       bench_current_btn: "Aktif Kodu Kıyasla",
-      bench_search_placeholder: "Örneklerde ara...",
+      bench_search_placeholder: "Örneklerde ara",
       bench_empty_hint: "C++ ve Rust derleme süresi, çalışma hızı ve ikili dosya boyutunu kıyaslamak için soldan bir örnek seçin veya \"Aktif Kodu Kıyasla\"ya tıklayın.",
       bench_cat_all: "Tümü",
       bench_btn_load: "Yükle",
       bench_btn_run: "Kıyasla",
-      bench_running: "KIYASLANIYOR...",
+      bench_running: "Çalıştırılıyor",
       bench_transpile_time: "Çeviri: {us} µs",
-      bench_verified_ok: "DOĞRULANDI ✓",
-      bench_verified_fail: "BAŞARISIZ ✕",
+      bench_verified_ok: "Doğrulandı",
+      bench_verified_fail: "Başarısız",
       cmd_palette_title: "Komut Paleti (⌘K)",
       cmd_palette_label: "Komut Paleti",
-      cmd_search_hint: "Hızlı işlemler...",
-      cmd_placeholder: "Komut, görünüm veya örnek ara...",
+      cmd_search_hint: "Ara",
+      cmd_placeholder: "Görünüm, işlem veya örneğe git",
       cmd_cat_view: "Görünüm",
       cmd_cat_action: "İşlem",
       cmd_cat_example: "Örnek",
@@ -578,6 +602,8 @@
   // DOM refs
   const appShell = document.getElementById("app-shell");
   const railBrand = document.getElementById("rail-brand");
+  const sidebarToggleBtn = document.getElementById("sidebar-toggle-btn");
+  const sidebarVersionLabel = document.getElementById("sidebar-version-label");
   const topbarViewName = document.getElementById("topbar-view-name");
   const topbarModeCapsule = document.getElementById("topbar-mode-capsule");
   const navTabs = document.querySelectorAll(".nav-tab");
@@ -725,10 +751,6 @@
       bridgeSpine.classList.remove("pulsing");
       void bridgeSpine.offsetWidth;
       bridgeSpine.classList.add("pulsing");
-    }
-    if (railBrand) {
-      railBrand.classList.add("pulsing");
-      setTimeout(() => railBrand.classList.remove("pulsing"), 550);
     }
   }
 
@@ -916,8 +938,8 @@
       bridgeBeacon.classList.add("hidden");
       return;
     }
-    const lineH = 21;
-    const y = Math.max(24, Math.min(bridgeSpine.clientHeight - 24, 14 + (srcLine - 1) * lineH - srcEditor.scrollTop + 44));
+    const lineH = 20;
+    const y = Math.max(24, Math.min(bridgeSpine.clientHeight - 24, 16 + (srcLine - 1) * lineH - srcEditor.scrollTop + 40));
     bridgeBeacon.style.top = `${y}px`;
     bridgeBeacon.classList.remove("hidden");
   }
@@ -1117,7 +1139,7 @@
     if (target === "ir") {
       runDumpIr();
     } else if (target === "graph") {
-      renderDependencyGraph();
+      renderDependencyGraph({ animate: true });
     } else if (target === "diff") {
       runDiff();
     }
@@ -1369,6 +1391,79 @@
     updateModalClose.disabled = disabled;
   }
 
+  // --- Native <dialog> Top-Layer & Light-Dismiss Helpers (Modern Web Guidance) ---
+  let supportsDisplayTransition;
+  function canTransitionDisplay() {
+    if (supportsDisplayTransition !== undefined) return supportsDisplayTransition;
+    if (!window.CSS?.supports?.("transition-behavior", "allow-discrete") || !document.body) {
+      return false;
+    }
+    const probe = document.createElement("div");
+    probe.style.cssText = "transition: display 1s allow-discrete !important; display: block;";
+    document.body.appendChild(probe);
+    getComputedStyle(probe).display;
+    probe.style.display = "none";
+    supportsDisplayTransition = getComputedStyle(probe).display === "block";
+    probe.remove();
+    return supportsDisplayTransition;
+  }
+
+  function supportsTopLayerExit() {
+    return window.CSS?.supports?.("overlay", "auto") && canTransitionDisplay();
+  }
+
+  function openDialogModal(dialogEl) {
+    if (!dialogEl) return;
+    dialogEl.removeAttribute("data-closing");
+    if (typeof dialogEl.showModal === "function") {
+      if (!dialogEl.open) dialogEl.showModal();
+    } else {
+      dialogEl.classList.remove("hidden");
+    }
+  }
+
+  async function closeTopLayer(dialogEl) {
+    if (!dialogEl) return;
+    if (typeof dialogEl.close !== "function") {
+      dialogEl.classList.add("hidden");
+      return;
+    }
+    if (!dialogEl.open) return;
+    if (!supportsTopLayerExit()) {
+      dialogEl.setAttribute("data-closing", "");
+      const animations = dialogEl.getAnimations({ subtree: true });
+      if (animations.length > 0) {
+        await Promise.race([
+          Promise.allSettled(animations.map((a) => a.finished)),
+          new Promise((r) => setTimeout(r, 300)),
+        ]);
+      }
+      if (!dialogEl.hasAttribute("data-closing")) return;
+      dialogEl.removeAttribute("data-closing");
+    }
+    dialogEl.close();
+  }
+
+  function bindDialogLightDismiss(dialogEl, onClose, canClose = () => true) {
+    if (!dialogEl) return;
+    dialogEl.addEventListener("cancel", (event) => {
+      event.preventDefault();
+      if (canClose()) onClose();
+    });
+    if (!("closedBy" in HTMLDialogElement.prototype)) {
+      dialogEl.addEventListener("click", (event) => {
+        if (event.target !== dialogEl) return;
+        const rect = dialogEl.getBoundingClientRect();
+        const inside =
+          rect.top <= event.clientY &&
+          event.clientY <= rect.top + rect.height &&
+          rect.left <= event.clientX &&
+          event.clientX <= rect.left + rect.width;
+        if (!inside && canClose()) onClose();
+      });
+    }
+  }
+
   function openUpdateModal(info) {
     state.pendingUpdate = info;
     state.updateInstalling = false;
@@ -1383,7 +1478,7 @@
     updateErrorBox.textContent = "";
     setUpdateButtonsDisabled(false);
     refreshUpdateModalText();
-    updateModalBackdrop.classList.remove("hidden");
+    openDialogModal(updateModalBackdrop);
   }
 
   function closeUpdateModal() {
@@ -1392,7 +1487,7 @@
       clearInterval(state.updatePollTimer);
       state.updatePollTimer = null;
     }
-    updateModalBackdrop.classList.add("hidden");
+    closeTopLayer(updateModalBackdrop);
   }
 
   function requestNativeQuit() {
@@ -1583,9 +1678,7 @@
       openExternalUrl(state.pendingUpdate.url);
     }
   });
-  updateModalBackdrop.addEventListener("click", (e) => {
-    if (e.target === updateModalBackdrop) closeUpdateModal();
-  });
+  bindDialogLightDismiss(updateModalBackdrop, closeUpdateModal, () => !state.updateInstalling);
 
   checkUpdateBtn.addEventListener("click", () => {
     checkForUpdates({ silent: false });
@@ -2637,8 +2730,9 @@
     syncLangUI();
     renderProjectFileList();
     selectInputFile(state.activeInputPath);
-    runProjectTranspile();
+    const transpilePromise = runProjectTranspile();
     toast(t("files_loaded", { count: state.projectFiles.length }));
+    return transpilePromise;
   }
 
   function selectInputFile(path) {
@@ -2761,7 +2855,7 @@
         return;
       }
       projectExampleSelect.value = path;
-      loadProjectFiles(data.files || [], data.name || "oxide_project", data.from);
+      return await loadProjectFiles(data.files || [], data.name || "oxide_project", data.from);
     } catch (_) {
       toast(t("proj_load_err"), "err");
     }
@@ -2807,6 +2901,9 @@
         }
         renderProjectOutputTabs();
         renderProjectAnalysis();
+        if (state.activeView === "graph") {
+          renderDependencyGraph({ animate: true });
+        }
         selectOutputFile(state.activeOutputPath);
         renderQualityBadge(data.quality);
         statParse.textContent = "—";
@@ -2872,6 +2969,9 @@
       state.projectAnalysis = data.analysis || null;
       renderProjectOutputTabs();
       renderProjectAnalysis();
+      if (state.activeView === "graph") {
+        renderDependencyGraph();
+      }
       if (state.activeOutputPath) selectOutputFile(state.activeOutputPath);
       if (data.quality) renderQualityBadge(data.quality);
 
@@ -2977,7 +3077,7 @@
   function openNewFileModal() {
     if (!newFileModalBackdrop || !newFileNameInput) return;
     newFileNameInput.value = state.projectFrom === "rust" ? "src/helper.rs" : "helper.h";
-    newFileModalBackdrop.classList.remove("hidden");
+    openDialogModal(newFileModalBackdrop);
     setTimeout(() => {
       newFileNameInput.focus();
       newFileNameInput.select();
@@ -2985,7 +3085,7 @@
   }
 
   function closeNewFileModal() {
-    newFileModalBackdrop?.classList.add("hidden");
+    closeTopLayer(newFileModalBackdrop);
   }
 
   function confirmNewFileModal() {
@@ -3005,9 +3105,7 @@
   addProjectFileBtn.addEventListener("click", openNewFileModal);
   newFileCancelBtn?.addEventListener("click", closeNewFileModal);
   newFileConfirmBtn?.addEventListener("click", confirmNewFileModal);
-  newFileModalBackdrop?.addEventListener("click", (e) => {
-    if (e.target === newFileModalBackdrop) closeNewFileModal();
-  });
+  bindDialogLightDismiss(newFileModalBackdrop, closeNewFileModal);
   newFileNameInput?.addEventListener("keydown", (e) => {
     if (e.key === "Enter") {
       e.preventDefault();
@@ -3085,164 +3183,586 @@
     }
   });
 
-  // --- Interactive Dependency Graph (Pure SVG with Curved Bézier Edges) ---
+  // --- Interactive Dependency Graph (Pure SVG with Curved Bézier Edges & Smooth Physics) ---
   const graphSvg = document.getElementById("dep-graph-svg");
   const graphEmpty = document.getElementById("graph-empty");
   const graphStatsChip = document.getElementById("graph-stats-chip");
   const graphInspector = document.getElementById("graph-inspector");
   const graphLoadSampleBtn = document.getElementById("graph-load-sample-btn");
+  const GRAPH_VIEW_W = 820;
+  const GRAPH_VIEW_H = 460;
+  const GRAPH_NODE_R = 24;
   let graphZoom = 1;
   let graphPan = { x: 0, y: 0 };
+  let graphRootG = null;
+  let graphSelectedId = null;
+  let graphHoveredId = null;
+  let graphLayoutKey = null;
+  let graphPositions = {};
+  let graphEdgeEls = [];
+  let graphNodeEls = new Map();
+  let graphAnimRaf = null;
   let activeGraphDrag = null;
+  let activeGraphPan = null;
+
+  function prefersReducedMotion() {
+    return !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+  }
+
+  function clientToSvgPoint(clientX, clientY, targetEl) {
+    if (!graphSvg || !targetEl || !targetEl.getScreenCTM) return { x: 0, y: 0 };
+    const ctm = targetEl.getScreenCTM();
+    if (!ctm) return { x: 0, y: 0 };
+    const pt = graphSvg.createSVGPoint();
+    pt.x = clientX;
+    pt.y = clientY;
+    const mapped = pt.matrixTransform(ctm.inverse());
+    return { x: mapped.x, y: mapped.y };
+  }
+
+  function applyGraphTransform() {
+    if (!graphRootG) return;
+    graphRootG.setAttribute("transform", `translate(${graphPan.x.toFixed(2)}, ${graphPan.y.toFixed(2)}) scale(${graphZoom.toFixed(4)})`);
+  }
 
   function buildCurvePath(p1, p2, isCycle) {
     const dx = p2.x - p1.x;
     const dy = p2.y - p1.y;
+    const dist = Math.hypot(dx, dy);
+    if (dist < 1) {
+      const r = GRAPH_NODE_R + 14;
+      return `M ${(p1.x + GRAPH_NODE_R).toFixed(1)} ${p1.y.toFixed(1)} A ${r} ${r} 0 1 1 ${(p1.x + GRAPH_NODE_R - 0.1).toFixed(1)} ${(p1.y + 1).toFixed(1)}`;
+    }
     const mx = (p1.x + p2.x) / 2;
     const my = (p1.y + p2.y) / 2;
-    const curve = isCycle ? 38 : 18;
-    const len = Math.max(1, Math.hypot(dx, dy));
-    const nx = (-dy / len) * curve;
-    const ny = (dx / len) * curve;
-    return `M ${p1.x.toFixed(1)} ${p1.y.toFixed(1)} Q ${(mx + nx).toFixed(1)} ${(my + ny).toFixed(1)} ${p2.x.toFixed(1)} ${p2.y.toFixed(1)}`;
+    const curve = isCycle ? Math.min(48, Math.max(28, dist * 0.18)) : Math.min(26, Math.max(12, dist * 0.09));
+    const cx = mx + (-dy / dist) * curve;
+    const cy = my + (dx / dist) * curve;
+
+    // Trim start and end along the quadratic Bézier tangents so arrowheads kiss the node rim cleanly
+    const t1x = cx - p1.x;
+    const t1y = cy - p1.y;
+    const t1Len = Math.max(1, Math.hypot(t1x, t1y));
+    const startOffset = Math.min(GRAPH_NODE_R + 3, dist * 0.4);
+    const sx = p1.x + (t1x / t1Len) * startOffset;
+    const sy = p1.y + (t1y / t1Len) * startOffset;
+
+    const t2x = p2.x - cx;
+    const t2y = p2.y - cy;
+    const t2Len = Math.max(1, Math.hypot(t2x, t2y));
+    const endOffset = Math.min(GRAPH_NODE_R + 7, dist * 0.45);
+    const ex = p2.x - (t2x / t2Len) * endOffset;
+    const ey = p2.y - (t2y / t2Len) * endOffset;
+
+    return `M ${sx.toFixed(1)} ${sy.toFixed(1)} Q ${cx.toFixed(1)} ${cy.toFixed(1)} ${ex.toFixed(1)} ${ey.toFixed(1)}`;
   }
 
-  window.addEventListener("mousemove", (ev) => {
-    if (!activeGraphDrag || !graphSvg) return;
-    const { node, pos, gEl, edgeEls, width, height } = activeGraphDrag;
-    const rect = graphSvg.getBoundingClientRect();
-    pos.x = ((ev.clientX - rect.left) / rect.width) * width / graphZoom - graphPan.x / graphZoom;
-    pos.y = ((ev.clientY - rect.top) / rect.height) * height / graphZoom - graphPan.y / graphZoom;
-    gEl.setAttribute("transform", `translate(${pos.x}, ${pos.y})`);
-    for (const item of edgeEls) {
-      if (item.edge.from === node.id || item.edge.to === node.id) {
-        item.el.setAttribute("d", buildCurvePath(item.p1, item.p2, item.edge.is_cycle));
+  function computeDefaultPositions(nodes) {
+    const cx = GRAPH_VIEW_W / 2;
+    const cy = GRAPH_VIEW_H / 2;
+    const count = Math.max(1, nodes.length);
+    const rx = count === 1 ? 0 : Math.min(GRAPH_VIEW_W * 0.34, 150 + count * 14);
+    const ry = count === 1 ? 0 : Math.min(GRAPH_VIEW_H * 0.34, 125 + count * 8);
+    const pos = {};
+    nodes.forEach((n, idx) => {
+      const ang = (idx / count) * Math.PI * 2 - Math.PI / 2;
+      pos[n.id] = {
+        x: cx + rx * Math.cos(ang),
+        y: cy + ry * Math.sin(ang),
+      };
+    });
+    return pos;
+  }
+
+  function updateAllGraphGeometry() {
+    for (const [id, gEl] of graphNodeEls.entries()) {
+      const p = graphPositions[id];
+      if (p) gEl.setAttribute("transform", `translate(${p.x.toFixed(2)}, ${p.y.toFixed(2)})`);
+    }
+    for (const item of graphEdgeEls) {
+      const p1 = graphPositions[item.edge.from];
+      const p2 = graphPositions[item.edge.to];
+      if (p1 && p2) {
+        item.el.setAttribute("d", buildCurvePath(p1, p2, item.edge.is_cycle));
       }
     }
-  });
-  window.addEventListener("mouseup", () => {
-    activeGraphDrag = null;
+  }
+
+  function animateGraphToTargets(targetPositions, opts = {}) {
+    const resetCamera = Boolean(opts.resetCamera);
+    if (graphAnimRaf) {
+      cancelAnimationFrame(graphAnimRaf);
+      graphAnimRaf = null;
+    }
+    const startPositions = {};
+    for (const id of Object.keys(targetPositions)) {
+      const cur = graphPositions[id];
+      startPositions[id] = cur ? { x: cur.x, y: cur.y } : { x: GRAPH_VIEW_W / 2, y: GRAPH_VIEW_H / 2 };
+    }
+    const startZoom = graphZoom;
+    const startPan = { x: graphPan.x, y: graphPan.y };
+
+    if (prefersReducedMotion()) {
+      for (const id of Object.keys(targetPositions)) {
+        graphPositions[id] = { ...targetPositions[id] };
+      }
+      if (resetCamera) {
+        graphZoom = 1;
+        graphPan = { x: 0, y: 0 };
+        applyGraphTransform();
+      }
+      updateAllGraphGeometry();
+      return;
+    }
+
+    const duration = 380;
+    const t0 = performance.now();
+    function tick(now) {
+      const raw = Math.min(1, (now - t0) / duration);
+      // Cubic ease-out
+      const ease = 1 - Math.pow(1 - raw, 3);
+      for (const id of Object.keys(targetPositions)) {
+        const s = startPositions[id];
+        const e = targetPositions[id];
+        if (!graphPositions[id]) graphPositions[id] = { x: s.x, y: s.y };
+        graphPositions[id].x = s.x + (e.x - s.x) * ease;
+        graphPositions[id].y = s.y + (e.y - s.y) * ease;
+      }
+      if (resetCamera) {
+        graphZoom = startZoom + (1 - startZoom) * ease;
+        graphPan.x = startPan.x * (1 - ease);
+        graphPan.y = startPan.y * (1 - ease);
+        applyGraphTransform();
+      }
+      updateAllGraphGeometry();
+      if (raw < 1) {
+        graphAnimRaf = requestAnimationFrame(tick);
+      } else {
+        graphAnimRaf = null;
+      }
+    }
+    graphAnimRaf = requestAnimationFrame(tick);
+  }
+
+  function updateGraphFocusHighlight() {
+    if (!graphSvg) return;
+    const focusId = graphHoveredId || graphSelectedId;
+    graphSvg.classList.toggle("has-focus", Boolean(focusId));
+    const connectedIds = new Set();
+    if (focusId) connectedIds.add(focusId);
+
+    for (const item of graphEdgeEls) {
+      const isRelated = Boolean(focusId && (item.edge.from === focusId || item.edge.to === focusId));
+      item.el.classList.toggle("is-related", isRelated);
+      item.el.classList.toggle("flow-active", isRelated && !item.edge.is_cycle);
+      if (isRelated) {
+        connectedIds.add(item.edge.from);
+        connectedIds.add(item.edge.to);
+        item.el.setAttribute("marker-end", item.edge.is_cycle ? "url(#arrow-cycle)" : "url(#arrow-active)");
+      } else {
+        item.el.setAttribute("marker-end", item.edge.is_cycle ? "url(#arrow-cycle)" : "url(#arrow-normal)");
+      }
+    }
+
+    for (const [id, gEl] of graphNodeEls.entries()) {
+      gEl.classList.toggle("is-selected", id === graphSelectedId);
+      gEl.classList.toggle("is-related", Boolean(focusId && connectedIds.has(id)));
+    }
+  }
+
+  function openGraphInspector(nodeId) {
+    const graph = state.projectAnalysis && state.projectAnalysis.graph;
+    if (!graph || !graphInspector) return;
+    const node = graph.nodes.find((n) => n.id === nodeId);
+    if (!node) {
+      graphSelectedId = null;
+      graphInspector.classList.add("hidden");
+      updateGraphFocusHighlight();
+      return;
+    }
+    graphSelectedId = node.id;
+    updateGraphFocusHighlight();
+
+    const outgoing = graph.edges.filter((e) => e.from === node.id).map((e) => e.to);
+    const incoming = graph.edges.filter((e) => e.to === node.id).map((e) => e.from);
+    const renderChips = (list) => {
+      if (!list.length) return `<span class="graph-insp-none">${escapeHtml(t("graph_none"))}</span>`;
+      return `<div class="graph-insp-chips">${list
+        .map((id) => `<button type="button" class="graph-insp-chip" data-node-id="${escapeHtml(id)}">${escapeHtml(id)}</button>`)
+        .join("")}</div>`;
+    };
+
+    graphInspector.classList.remove("hidden");
+    graphInspector.innerHTML = `
+      <div class="graph-insp-head">
+        <h3>${escapeHtml(node.id)}</h3>
+        <button type="button" class="icon-btn graph-insp-close" aria-label="${escapeHtml(t("close_label"))}">
+          <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+        </button>
+      </div>
+      <div class="graph-insp-meta">
+        <span><strong>${escapeHtml(t("graph_kind"))}:</strong> ${escapeHtml(node.kind)}</span>
+        <span class="${node.in_cycle ? "cycle-tag" : ""}"><strong>${escapeHtml(t("graph_cycle"))}:</strong> ${escapeHtml(node.in_cycle ? t("graph_cycle_yes") : t("graph_cycle_no"))}</span>
+      </div>
+      <div class="graph-insp-section">
+        <span class="graph-insp-label">${escapeHtml(t("graph_depends_on"))}</span>
+        ${renderChips(outgoing)}
+      </div>
+      <div class="graph-insp-section">
+        <span class="graph-insp-label">${escapeHtml(t("graph_used_by"))}</span>
+        ${renderChips(incoming)}
+      </div>
+    `;
+
+    graphInspector.querySelector(".graph-insp-close")?.addEventListener("click", () => {
+      graphSelectedId = null;
+      graphInspector.classList.add("hidden");
+      updateGraphFocusHighlight();
+    });
+    graphInspector.querySelectorAll(".graph-insp-chip").forEach((btn) => {
+      btn.addEventListener("click", () => openGraphInspector(btn.dataset.nodeId));
+    });
+  }
+
+  function zoomGraphAround(nextZoom, pivotSvgX, pivotSvgY) {
+    const clamped = Math.max(0.45, Math.min(2.6, nextZoom));
+    const ratio = clamped / graphZoom;
+    graphPan.x = pivotSvgX - (pivotSvgX - graphPan.x) * ratio;
+    graphPan.y = pivotSvgY - (pivotSvgY - graphPan.y) * ratio;
+    graphZoom = clamped;
+    applyGraphTransform();
+  }
+
+  window.addEventListener("pointermove", (ev) => {
+    if (activeGraphDrag && graphRootG) {
+      const { node, pos, gEl, offsetX, offsetY, startClientX, startClientY } = activeGraphDrag;
+      if (!activeGraphDrag.moved && Math.hypot(ev.clientX - startClientX, ev.clientY - startClientY) > 4) {
+        activeGraphDrag.moved = true;
+      }
+      const pt = clientToSvgPoint(ev.clientX, ev.clientY, graphRootG);
+      pos.x = pt.x + offsetX;
+      pos.y = pt.y + offsetY;
+      gEl.setAttribute("transform", `translate(${pos.x.toFixed(2)}, ${pos.y.toFixed(2)})`);
+      for (const item of graphEdgeEls) {
+        if (item.edge.from === node.id || item.edge.to === node.id) {
+          const p1 = graphPositions[item.edge.from];
+          const p2 = graphPositions[item.edge.to];
+          if (p1 && p2) item.el.setAttribute("d", buildCurvePath(p1, p2, item.edge.is_cycle));
+        }
+      }
+      return;
+    }
+    if (activeGraphPan && graphSvg) {
+      const pt = clientToSvgPoint(ev.clientX, ev.clientY, graphSvg);
+      graphPan.x = activeGraphPan.startPanX + (pt.x - activeGraphPan.startSvgX);
+      graphPan.y = activeGraphPan.startPanY + (pt.y - activeGraphPan.startSvgY);
+      if (Math.hypot(ev.clientX - activeGraphPan.startClientX, ev.clientY - activeGraphPan.startClientY) > 4) {
+        activeGraphPan.moved = true;
+      }
+      applyGraphTransform();
+    }
   });
 
-  function renderDependencyGraph() {
+  function endGraphPointerInteraction() {
+    if (activeGraphDrag) {
+      activeGraphDrag.gEl.classList.remove("is-dragging");
+      activeGraphDrag = null;
+    }
+    if (activeGraphPan) {
+      graphSvg?.classList.remove("is-panning");
+      activeGraphPan = null;
+    }
+  }
+  window.addEventListener("pointerup", endGraphPointerInteraction);
+  window.addEventListener("pointercancel", endGraphPointerInteraction);
+
+  if (graphSvg) {
+    graphSvg.addEventListener("pointerdown", (ev) => {
+      if (ev.button !== 0 || ev.target.closest(".graph-node")) return;
+      if (graphAnimRaf) {
+        cancelAnimationFrame(graphAnimRaf);
+        graphAnimRaf = null;
+      }
+      const pt = clientToSvgPoint(ev.clientX, ev.clientY, graphSvg);
+      activeGraphPan = {
+        startSvgX: pt.x,
+        startSvgY: pt.y,
+        startPanX: graphPan.x,
+        startPanY: graphPan.y,
+        startClientX: ev.clientX,
+        startClientY: ev.clientY,
+        moved: false,
+      };
+      graphSvg.classList.add("is-panning");
+    });
+
+    graphSvg.addEventListener("click", (ev) => {
+      if (ev.target.closest(".graph-node")) return;
+      if (graphSelectedId) {
+        graphSelectedId = null;
+        if (graphInspector) graphInspector.classList.add("hidden");
+        updateGraphFocusHighlight();
+      }
+    });
+
+    graphSvg.addEventListener("dblclick", (ev) => {
+      if (ev.target.closest(".graph-node")) return;
+      const graph = state.projectAnalysis && state.projectAnalysis.graph;
+      if (!graph || !graph.nodes || graph.nodes.length === 0) return;
+      animateGraphToTargets(computeDefaultPositions(graph.nodes), { resetCamera: true });
+    });
+
+    graphSvg.addEventListener("wheel", (ev) => {
+      if (graphSvg.classList.contains("hidden")) return;
+      ev.preventDefault();
+      const pt = clientToSvgPoint(ev.clientX, ev.clientY, graphSvg);
+      const factor = ev.deltaY < 0 ? 1.12 : 0.89;
+      zoomGraphAround(graphZoom * factor, pt.x, pt.y);
+    }, { passive: false });
+  }
+
+  function renderDependencyGraph(opts = {}) {
     if (!graphSvg) return;
+    if (graphAnimRaf) {
+      cancelAnimationFrame(graphAnimRaf);
+      graphAnimRaf = null;
+    }
     const graph = state.projectAnalysis && state.projectAnalysis.graph;
     if (!graph || !graph.nodes || graph.nodes.length === 0) {
       graphSvg.classList.add("hidden");
       if (graphEmpty) graphEmpty.classList.remove("hidden");
-      if (graphStatsChip) graphStatsChip.textContent = "0 nodes · 0 edges";
+      if (graphStatsChip) graphStatsChip.textContent = t("graph_nodes_edges", { nodes: 0, edges: 0 });
       if (graphInspector) graphInspector.classList.add("hidden");
+      graphSelectedId = null;
+      graphHoveredId = null;
+      graphLayoutKey = null;
+      graphPositions = {};
       return;
     }
+
     if (graphEmpty) graphEmpty.classList.add("hidden");
     graphSvg.classList.remove("hidden");
     if (graphStatsChip) {
-      graphStatsChip.textContent = `${graph.nodes.length} nodes · ${graph.edges.length} edges`;
+      graphStatsChip.textContent = t("graph_nodes_edges", {
+        nodes: graph.nodes.length,
+        edges: graph.edges.length,
+      });
     }
 
-    const width = 820;
-    const height = 460;
-    const cx = width / 2;
-    const cy = height / 2;
-    const r = Math.min(width, height) * 0.34;
-    const positions = {};
-    graph.nodes.forEach((n, idx) => {
-      const ang = (idx / Math.max(1, graph.nodes.length)) * Math.PI * 2 - Math.PI / 2;
-      positions[n.id] = {
-        x: cx + r * Math.cos(ang),
-        y: cy + r * Math.sin(ang),
-      };
-    });
+    const nextKey = graph.nodes.map((n) => n.id).sort().join("|");
+    const isNewGraph = nextKey !== graphLayoutKey;
+    const defaultPos = computeDefaultPositions(graph.nodes);
+
+    if (isNewGraph || opts.resetLayout) {
+      graphLayoutKey = nextKey;
+      graphZoom = 1;
+      graphPan = { x: 0, y: 0 };
+      if (isNewGraph) {
+        graphSelectedId = null;
+        graphHoveredId = null;
+        if (graphInspector) graphInspector.classList.add("hidden");
+      }
+      if (opts.animate && !prefersReducedMotion()) {
+        const cx = GRAPH_VIEW_W / 2;
+        const cy = GRAPH_VIEW_H / 2;
+        graphPositions = {};
+        for (const n of graph.nodes) {
+          const target = defaultPos[n.id];
+          graphPositions[n.id] = {
+            x: cx + (target.x - cx) * 0.58,
+            y: cy + (target.y - cy) * 0.58,
+          };
+        }
+      } else {
+        graphPositions = {};
+        for (const n of graph.nodes) {
+          graphPositions[n.id] = { ...defaultPos[n.id] };
+        }
+      }
+    } else {
+      for (const n of graph.nodes) {
+        if (!graphPositions[n.id]) graphPositions[n.id] = { ...defaultPos[n.id] };
+      }
+    }
 
     const svgNs = "http://www.w3.org/2000/svg";
-    graphSvg.setAttribute("viewBox", `0 0 ${width} ${height}`);
+    graphSvg.setAttribute("viewBox", `0 0 ${GRAPH_VIEW_W} ${GRAPH_VIEW_H}`);
+    graphSvg.setAttribute("preserveAspectRatio", "xMidYMid meet");
     graphSvg.innerHTML = "";
 
     const defs = document.createElementNS(svgNs, "defs");
     defs.innerHTML = `
-      <marker id="arrow-normal" viewBox="0 0 10 10" refX="26" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-        <path d="M 0 1 L 10 5 L 0 9 z" fill="#7c8aa5" />
+      <marker id="arrow-normal" viewBox="0 0 10 10" refX="8" refY="5" markerUnits="userSpaceOnUse" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+        <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="var(--text-muted)" />
       </marker>
-      <marker id="arrow-cycle" viewBox="0 0 10 10" refX="26" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-        <path d="M 0 1 L 10 5 L 0 9 z" fill="#fb923c" />
+      <marker id="arrow-active" viewBox="0 0 10 10" refX="8" refY="5" markerUnits="userSpaceOnUse" markerWidth="9" markerHeight="9" orient="auto-start-reverse">
+        <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="var(--cpp)" />
+      </marker>
+      <marker id="arrow-cycle" viewBox="0 0 10 10" refX="8" refY="5" markerUnits="userSpaceOnUse" markerWidth="9" markerHeight="9" orient="auto-start-reverse">
+        <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="var(--accent)" />
       </marker>
     `;
     graphSvg.appendChild(defs);
 
     const rootG = document.createElementNS(svgNs, "g");
-    rootG.setAttribute("transform", `translate(${graphPan.x}, ${graphPan.y}) scale(${graphZoom})`);
+    graphRootG = rootG;
+    applyGraphTransform();
     graphSvg.appendChild(rootG);
 
-    const edgeEls = [];
+    const edgesLayer = document.createElementNS(svgNs, "g");
+    edgesLayer.setAttribute("class", "graph-edges-layer");
+    rootG.appendChild(edgesLayer);
+
+    const nodesLayer = document.createElementNS(svgNs, "g");
+    nodesLayer.setAttribute("class", "graph-nodes-layer");
+    rootG.appendChild(nodesLayer);
+
+    graphEdgeEls = [];
     for (const e of graph.edges) {
-      const p1 = positions[e.from];
-      const p2 = positions[e.to];
+      const p1 = graphPositions[e.from];
+      const p2 = graphPositions[e.to];
       if (!p1 || !p2) continue;
       const path = document.createElementNS(svgNs, "path");
       path.setAttribute("d", buildCurvePath(p1, p2, e.is_cycle));
       path.setAttribute("class", `graph-edge${e.is_cycle ? " cycle" : ""}`);
       path.setAttribute("marker-end", e.is_cycle ? "url(#arrow-cycle)" : "url(#arrow-normal)");
-      rootG.appendChild(path);
-      edgeEls.push({ edge: e, el: path, p1, p2 });
+      edgesLayer.appendChild(path);
+      graphEdgeEls.push({ edge: e, el: path });
     }
 
+    graphNodeEls = new Map();
     for (const n of graph.nodes) {
-      const p = positions[n.id];
+      const p = graphPositions[n.id];
       const g = document.createElementNS(svgNs, "g");
-      g.setAttribute("transform", `translate(${p.x}, ${p.y})`);
+      g.setAttribute("transform", `translate(${p.x.toFixed(2)}, ${p.y.toFixed(2)})`);
       g.setAttribute("class", `graph-node${n.in_cycle ? " in-cycle" : ""}`);
 
+      const halo = document.createElementNS(svgNs, "circle");
+      halo.setAttribute("r", String(GRAPH_NODE_R + 6));
+      halo.setAttribute("class", `node-halo kind-${n.kind}`);
+      g.appendChild(halo);
+
       const circle = document.createElementNS(svgNs, "circle");
-      circle.setAttribute("r", "22");
+      circle.setAttribute("r", String(GRAPH_NODE_R));
       circle.setAttribute("class", `node-circle kind-${n.kind}`);
       g.appendChild(circle);
 
+      const badge = document.createElementNS(svgNs, "text");
+      badge.setAttribute("y", "4");
+      badge.setAttribute("text-anchor", "middle");
+      badge.setAttribute("class", `node-badge kind-${n.kind}`);
+      badge.textContent = n.kind === "header" ? "H" : n.kind === "rust" ? "RS" : "CPP";
+      g.appendChild(badge);
+
+      const labelText = n.label || n.id;
+      const pillWidth = Math.max(46, Math.min(168, labelText.length * 6.8 + 14));
+      const labelBg = document.createElementNS(svgNs, "rect");
+      labelBg.setAttribute("x", (-pillWidth / 2).toFixed(1));
+      labelBg.setAttribute("y", "29");
+      labelBg.setAttribute("width", pillWidth.toFixed(1));
+      labelBg.setAttribute("height", "20");
+      labelBg.setAttribute("rx", "5");
+      labelBg.setAttribute("class", "node-label-bg");
+      g.appendChild(labelBg);
+
       const label = document.createElementNS(svgNs, "text");
-      label.setAttribute("y", "36");
+      label.setAttribute("y", "42.5");
       label.setAttribute("text-anchor", "middle");
       label.setAttribute("class", "node-label");
-      label.textContent = n.label;
+      label.textContent = labelText;
       g.appendChild(label);
 
-      g.addEventListener("mousedown", (ev) => {
+      g.addEventListener("pointerenter", () => {
+        graphHoveredId = n.id;
+        updateGraphFocusHighlight();
+      });
+      g.addEventListener("pointerleave", () => {
+        if (graphHoveredId === n.id) {
+          graphHoveredId = null;
+          updateGraphFocusHighlight();
+        }
+      });
+
+      g.addEventListener("pointerdown", (ev) => {
+        if (ev.button !== 0) return;
         ev.stopPropagation();
-        activeGraphDrag = { node: n, pos: p, gEl: g, edgeEls, width, height };
+        if (graphAnimRaf) {
+          cancelAnimationFrame(graphAnimRaf);
+          graphAnimRaf = null;
+        }
+        // Bring dragged node to front so it glides cleanly above siblings
+        nodesLayer.appendChild(g);
+        const startPt = clientToSvgPoint(ev.clientX, ev.clientY, rootG);
+        activeGraphDrag = {
+          node: n,
+          pos: p,
+          gEl: g,
+          offsetX: p.x - startPt.x,
+          offsetY: p.y - startPt.y,
+          startClientX: ev.clientX,
+          startClientY: ev.clientY,
+          moved: false,
+        };
+        g.classList.add("is-dragging");
       });
 
-      g.addEventListener("click", () => {
-        if (!graphInspector) return;
-        const outgoing = graph.edges.filter((e) => e.from === n.id).map((e) => e.to);
-        const incoming = graph.edges.filter((e) => e.to === n.id).map((e) => e.from);
-        graphInspector.classList.remove("hidden");
-        graphInspector.innerHTML = `
-          <h3>${escapeHtml(n.id)}</h3>
-          <p><strong>Kind:</strong> ${escapeHtml(n.kind)} · <strong>Cycle:</strong> ${n.in_cycle ? "Yes (Resolved)" : "No"}</p>
-          <p><strong>Depends on:</strong> ${outgoing.length ? escapeHtml(outgoing.join(", ")) : "—"}</p>
-          <p><strong>Used by:</strong> ${incoming.length ? escapeHtml(incoming.join(", ")) : "—"}</p>
-        `;
+      g.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        if (g.dataset.skipClick === "1") {
+          delete g.dataset.skipClick;
+          return;
+        }
+        openGraphInspector(n.id);
       });
 
-      rootG.appendChild(g);
+      g.addEventListener("pointerup", () => {
+        if (activeGraphDrag && activeGraphDrag.gEl === g && activeGraphDrag.moved) {
+          g.dataset.skipClick = "1";
+        }
+      });
+
+      nodesLayer.appendChild(g);
+      graphNodeEls.set(n.id, g);
+    }
+
+    updateGraphFocusHighlight();
+
+    if ((isNewGraph || opts.resetLayout) && opts.animate && !prefersReducedMotion()) {
+      animateGraphToTargets(defaultPos, { resetCamera: false });
     }
   }
 
   document.getElementById("graph-zoom-in")?.addEventListener("click", () => {
-    graphZoom = Math.min(2.5, graphZoom + 0.2);
-    renderDependencyGraph();
+    zoomGraphAround(graphZoom + 0.2, GRAPH_VIEW_W / 2, GRAPH_VIEW_H / 2);
   });
   document.getElementById("graph-zoom-out")?.addEventListener("click", () => {
-    graphZoom = Math.max(0.4, graphZoom - 0.2);
-    renderDependencyGraph();
+    zoomGraphAround(graphZoom - 0.2, GRAPH_VIEW_W / 2, GRAPH_VIEW_H / 2);
   });
   document.getElementById("graph-zoom-reset")?.addEventListener("click", () => {
-    graphZoom = 1;
-    graphPan = { x: 0, y: 0 };
-    renderDependencyGraph();
+    const graph = state.projectAnalysis && state.projectAnalysis.graph;
+    if (!graph || !graph.nodes || graph.nodes.length === 0) {
+      graphZoom = 1;
+      graphPan = { x: 0, y: 0 };
+      renderDependencyGraph();
+      return;
+    }
+    graphSelectedId = null;
+    graphHoveredId = null;
+    if (graphInspector) graphInspector.classList.add("hidden");
+    updateGraphFocusHighlight();
+    animateGraphToTargets(computeDefaultPositions(graph.nodes), { resetCamera: true });
   });
   graphLoadSampleBtn?.addEventListener("click", async () => {
-    await setMode("project");
-    await loadProjectExampleByPath("examples/cpp_multifile_project");
-    renderDependencyGraph();
+    if (graphLoadSampleBtn.disabled) return;
+    graphLoadSampleBtn.disabled = true;
+    try {
+      await loadProjectExampleByPath("examples/cpp_multifile_project");
+      if (state.activeView === "graph") {
+        renderDependencyGraph({ animate: true, resetLayout: true });
+      }
+    } finally {
+      graphLoadSampleBtn.disabled = false;
+    }
   });
 
   // --- Settings Diff View ---
@@ -3832,16 +4352,21 @@
           <div class="bench-svg-title">${escapeHtml(title)}</div>
           <span class="bench-delta-pill">${escapeHtml(deltaText)}</span>
         </div>
-        <svg viewBox="0 0 360 92" class="bench-svg" role="img" aria-label="${escapeHtml(title)}">
-          <text x="4" y="28" class="svg-lbl">C++20</text>
-          <rect x="64" y="14" width="${maxBarW}" height="18" rx="4" class="svg-track"></rect>
-          <rect x="64" y="14" width="${cppW}" height="18" rx="4" class="svg-bar-cpp"></rect>
-          <text x="${70 + cppW}" y="28" class="svg-val">${escapeHtml(fmtFn(cppVal, unit))}</text>
+        <svg viewBox="0 0 380 96" class="bench-svg" role="img" aria-label="${escapeHtml(title)}">
+          <line x1="64" y1="8" x2="64" y2="84" class="svg-grid-line"></line>
+          <line x1="134" y1="8" x2="134" y2="84" class="svg-grid-line"></line>
+          <line x1="204" y1="8" x2="204" y2="84" class="svg-grid-line"></line>
+          <line x1="274" y1="8" x2="274" y2="84" class="svg-grid-line"></line>
 
-          <text x="4" y="66" class="svg-lbl">Rust</text>
-          <rect x="64" y="52" width="${maxBarW}" height="18" rx="4" class="svg-track"></rect>
-          <rect x="64" y="52" width="${rustW}" height="18" rx="4" class="svg-bar-rust"></rect>
-          <text x="${70 + rustW}" y="66" class="svg-val">${escapeHtml(fmtFn(rustVal, unit))}</text>
+          <text x="4" y="30" class="svg-lbl">C++20</text>
+          <rect x="64" y="16" width="${maxBarW}" height="18" rx="3" class="svg-track"></rect>
+          <rect x="64" y="16" width="${cppW}" height="18" rx="3" class="svg-bar-cpp"></rect>
+          <text x="${72 + cppW}" y="30" class="svg-val">${escapeHtml(fmtFn(cppVal, unit))}</text>
+
+          <text x="4" y="68" class="svg-lbl">Rust</text>
+          <rect x="64" y="54" width="${maxBarW}" height="18" rx="3" class="svg-track"></rect>
+          <rect x="64" y="54" width="${rustW}" height="18" rx="3" class="svg-bar-rust"></rect>
+          <text x="${72 + rustW}" y="68" class="svg-val">${escapeHtml(fmtFn(rustVal, unit))}</text>
         </svg>
       </div>
     `;
@@ -4011,19 +4536,28 @@
     cmdPaletteInput.value = "";
     cmdSelectedIdx = 0;
     renderCmdPaletteList();
-    cmdPaletteBackdrop.classList.remove("hidden");
+    openDialogModal(cmdPaletteBackdrop);
     setTimeout(() => cmdPaletteInput.focus(), 20);
   }
 
   function closeCmdPalette() {
-    cmdPaletteBackdrop?.classList.add("hidden");
+    closeTopLayer(cmdPaletteBackdrop);
   }
+
+  function toggleSidebar() {
+    if (!appShell) return;
+    const collapsed = appShell.classList.toggle("sidebar-collapsed");
+    localStorage.setItem("oxide_sidebar_collapsed", String(collapsed));
+  }
+
+  if (localStorage.getItem("oxide_sidebar_collapsed") === "true" && appShell) {
+    appShell.classList.add("sidebar-collapsed");
+  }
+  sidebarToggleBtn?.addEventListener("click", toggleSidebar);
 
   cmdPaletteTrigger?.addEventListener("click", openCmdPalette);
   topbarCmdPill?.addEventListener("click", openCmdPalette);
-  cmdPaletteBackdrop?.addEventListener("click", (e) => {
-    if (e.target === cmdPaletteBackdrop) closeCmdPalette();
-  });
+  bindDialogLightDismiss(cmdPaletteBackdrop, closeCmdPalette);
   cmdPaletteInput?.addEventListener("input", () => {
     cmdSelectedIdx = 0;
     renderCmdPaletteList();
@@ -4060,9 +4594,18 @@
     if (mod && (keyLower === "k" || e.code === "KeyK")) {
       e.preventDefault();
       e.stopPropagation();
-      if (cmdPaletteBackdrop && !cmdPaletteBackdrop.classList.contains("hidden")) closeCmdPalette();
+      if (cmdPaletteBackdrop?.open) closeCmdPalette();
       else openCmdPalette();
       return;
+    }
+    if (mod && (keyLower === "b" || e.code === "KeyB")) {
+      const activeEl = document.activeElement;
+      if (activeEl !== srcEditor && activeEl !== cmdPaletteInput && activeEl !== newFileNameInput && activeEl !== auditPathInput) {
+        e.preventDefault();
+        e.stopPropagation();
+        toggleSidebar();
+        return;
+      }
     }
     if (mod && (e.key === "," || e.code === "Comma")) {
       e.preventDefault();
@@ -4098,12 +4641,12 @@
       }
     }
     if (e.key === "Escape") {
-      if (cmdPaletteBackdrop && !cmdPaletteBackdrop.classList.contains("hidden")) closeCmdPalette();
-      else if (newFileModalBackdrop && !newFileModalBackdrop.classList.contains("hidden")) closeNewFileModal();
+      if (cmdPaletteBackdrop?.open) closeCmdPalette();
+      else if (newFileModalBackdrop?.open) closeNewFileModal();
       else if (!settingsDrawer.classList.contains("hidden")) settingsDrawer.classList.add("hidden");
       else if (!qualityPopover.classList.contains("hidden")) qualityPopover.classList.add("hidden");
       else if (explainPopover && !explainPopover.classList.contains("hidden")) explainPopover.classList.add("hidden");
-      else if (!updateModalBackdrop.classList.contains("hidden")) closeUpdateModal();
+      else if (updateModalBackdrop?.open) closeUpdateModal();
     }
   }, { capture: true });
 
@@ -4114,7 +4657,10 @@
   fetch("/api/health")
     .then((r) => r.json())
     .then((d) => {
-      if (d && d.version) appVersionChip.textContent = `v${d.version}`;
+      if (d && d.version) {
+        appVersionChip.textContent = `v${d.version}`;
+        if (sidebarVersionLabel) sidebarVersionLabel.textContent = `v${d.version}`;
+      }
     })
     .catch(() => {});
   fetch("/api/config")

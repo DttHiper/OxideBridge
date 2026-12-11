@@ -41,10 +41,10 @@ In addition to single-file **C++ ↔ Rust** transpilation, it supports **bidirec
 - **Code Quality Scoring, Quick-Fix & Formatting**:
   - **Safety & Modernity Analyzer**: Computes an `A+`–`D` quality grade with actionable **Quick-Fix** suggestions (`rule_id`, line, EN/TR message, one-click **Apply Fix** in the UI) for redundant `.clone()`, raw pointer loops, and `unsafe` blocks.
   - **Code Formatting**: Integrates with `rustfmt` and `clang-format` (manual or auto-format on transpile).
-- **Interactive Studio UI (v1.5.0 — Kinetic Forge & Bridge Studio)**:
-  - **Sculpted Command Rail & Dual-Polarity Atmosphere**: Vertical icon rail with magnetic sliding indicator, dynamic C++ Cobalt ↔ Rust Copper ambient polarity field, `⌘K` **Command Palette**, slide-over Settings drawer, and **Pipeline Spark-Bar** microsecond telemetry.
-  - **Resizable Kinetic Bridge Spine**: Drag-to-resize split panes with live transpilation pulse wave, floating swap orb, and Source Map alignment beacon (`Source ↔ Target ↔ IR Inspector`).
-  - **Full Studio Suite**: Live Mode, Single/Multi-File modes, **Explain Mode** (`?` popovers in EN/TR), **Audit** tab, **Benchmark & Example Explorer** (animated pure-SVG horizontal bar charts with speedup/size ratios), curved-Bézier **Interactive Dependency Graph**, **Settings Diff** (color-coded `−`/`+` markers, inline token diff highlights, collapsible unchanged hunks, symmetric split view, Strict Safe `#![forbid(unsafe_code)]` codegen, `C++ Exceptions` preset & direction-aware defaults), Dark/Light themes, **English / Turkish** UI, and GitHub Releases updater.
+- **Interactive Studio UI (v1.6.0 — Graphite Workbench)**:
+  - **Collapsible Studio Sidebar & Graphite Palette**: Grouped navigation (`Studio` / `Analysis`) with `⌘B` sidebar toggle (auto-collapsing on compact windows), flat geometric OxideBridge mark, high-contrast Graphite Dark/Light themes, `⌘K` **Command Palette**, native top-layer `<dialog>` modals, and tabular microsecond pipeline telemetry.
+  - **Container-Responsive Split Workbench**: Drag-to-resize split panes with a 16px precision bridge spine, container-query pane headers that never overlap when narrowed, inline direction swapper, and Source Map alignment (`Source ↔ Target ↔ IR Inspector`).
+  - **Full Studio Suite**: Live Mode, Single/Multi-File modes, **Explain Mode** (`?` popovers in EN/TR), **Audit** tab, **Benchmark & Example Explorer** (clean gridded pure-SVG horizontal bar charts with speedup/size ratios), curved-Bézier **Interactive Dependency Graph**, **Settings Diff** (color-coded `−`/`+` markers, inline token diff highlights, collapsible unchanged hunks, symmetric split view, Strict Safe `#![forbid(unsafe_code)]` codegen, `C++ Exceptions` preset & direction-aware defaults), **English / Turkish** UI, and GitHub Releases updater.
 
 ---
 
@@ -185,13 +185,13 @@ cat examples/cpp_to_rust/01_basics_and_math.cpp | ./target/release/oxide-bridge 
 
 ```text
 OxideBridge/
-├── Cargo.toml                  # Crate & binary definitions (v1.5.3)
+├── Cargo.toml                  # Crate & binary definitions (v1.6.0)
 ├── LICENSE                     # MIT License
 ├── build.rs                    # Windows icon & version resource embedding
 ├── Makefile                    # Build, test, UI, and packaging targets
 ├── .github/workflows/          # Release workflow (macOS & Windows)
 ├── src/                        # Engine, IR, passes (exceptions, lifetimes), build_meta, auto_heal, audit, hybrid, git_diff, explain, server, verifier
-├── ui/                         # Kinetic Forge & Bridge Studio UI (EN / TR, ⌘K Command Palette, Audit, Explain, Benchmark Explorer)
+├── ui/                         # Graphite Workbench Studio UI (EN / TR, ⌘K Command Palette, ⌘B Sidebar, Audit, Explain, Benchmark Explorer)
 ├── packaging/                  # Homebrew, Scoop, and Winget manifests
 ├── desktop/
 │   ├── macos/                  # macOS WKWebView app & DMG scripts

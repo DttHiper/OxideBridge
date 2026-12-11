@@ -41,10 +41,10 @@ Tek dosya **C++ ↔ Rust** çevirisinin yanı sıra **çift yönlü çoklu dosya
 - **Kalite Puanlama, Quick-Fix ve Biçimlendirme**:
   - **Güvenlik ve Modernlik Analizörü**: `A+`–`D` kalite puanının yanında gereksiz `.clone()`, ham işaretçi döngüleri ve `unsafe` blokları için tek tıkla uygulanabilir **Quick-Fix** önerileri sunar.
   - **Kod Biçimlendirme**: Sistemde mevcutsa `rustfmt` ve `clang-format` ile tek tıkla veya otomatik biçimlendirme yapar.
-- **Etkileşimli Stüdyo (v1.5.0 — Kinetic Forge & Bridge Studio)**:
-  - **Komut Rayı ve Çift Kutuplu Atmosfer**: Manyetik kayan göstergeli dikey simge rayı, C++ Kobalt ↔ Rust Bakır dinamik ortam ışığı, `⌘K` **Komut Paleti**, yandan açılır Ayarlar çekmecesi ve **Pipeline Spark-Bar** mikrosaniye telemetrisi.
-  - **Yeniden Boyutlandırılabilir Kinetik Köprü Omurgası**: Sürüklenebilir bölünmüş paneller, canlı çeviri darbe dalgası, yüzen dil değiştirme küresi ve Satır Eşleme (Source Map) hizalama işareti (`Kaynak ↔ Hedef ↔ IR İnceleyici`).
-  - **Tam Stüdyo Araçları**: Canlı Mod, Tek/Çoklu Dosya modu, **Açıklama Modu (Explain)** (EN/TR baloncuklar), **Denetim (Audit)** sekmesi, **Kıyaslama ve Örnek Gezgini** (hızlanma/boyut oranlı saf SVG yatay çubuk grafikler), eğrisel Bézier **Etkileşimli Bağımlılık Grafiği**, **Ayarlar Arası Diff** (renkli `−`/`+` işaretleri, satır içi fark vurgusu, daraltılabilir değişmeyen bloklar, simetrik bölünmüş görünüm, Katı Güvenlik `#![forbid(unsafe_code)]` kod üretimi, `C++ İstisnaları` önayarı ve yöne duyarlı varsayılanlar), Koyu/Açık tema, **İngilizce / Türkçe** arayüz ve GitHub Releases güncelleyici.
+- **Etkileşimli Stüdyo (v1.6.0 — Graphite Workbench)**:
+  - **Daraltılabilir Stüdyo Kenar Çubuğu ve Grafit Palet**: `Studio` / `Analysis` gruplu gezinme, `⌘B` ile daraltılabilen kenar çubuğu (dar pencerelerde otomatik daralma), düz geometrik OxideBridge logosu, yüksek kontrastlı Grafit Koyu/Açık temalar, `⌘K` **Komut Paleti**, native `<dialog>` pencereler ve tablo-hizalı mikrosaniye telemetrisi.
+  - **Konteyner Duyarlı Bölünmüş Çalışma Alanı**: Sürüklenebilir bölünmüş paneller, 16px hassas köprü cetveli, daraltıldığında taşmayan container-query panel başlıkları ve Satır Eşleme (`Kaynak ↔ Hedef ↔ IR İnceleyici`).
+  - **Tam Stüdyo Araçları**: Canlı Mod, Tek/Çoklu Dosya modu, **Açıklama Modu (Explain)** (EN/TR baloncuklar), **Denetim (Audit)** sekmesi, **Kıyaslama ve Örnek Gezgini** (ızgaralı saf SVG yatay çubuk grafikler), eğrisel Bézier **Etkileşimli Bağımlılık Grafiği**, **Ayarlar Arası Diff** (renkli `−`/`+` işaretleri, satır içi fark vurgusu, daraltılabilir değişmeyen bloklar, simetrik bölünmüş görünüm, Katı Güvenlik `#![forbid(unsafe_code)]` kod üretimi, `C++ İstisnaları` önayarı ve yöne duyarlı varsayılanlar), **İngilizce / Türkçe** arayüz ve GitHub Releases güncelleyici.
 
 ---
 
@@ -185,13 +185,13 @@ cat examples/cpp_to_rust/01_basics_and_math.cpp | ./target/release/oxide-bridge 
 
 ```text
 OxideBridge/
-├── Cargo.toml                  # Paket ve ikili dosya tanımları (v1.5.3)
+├── Cargo.toml                  # Paket ve ikili dosya tanımları (v1.6.0)
 ├── LICENSE                     # MIT Lisansı
 ├── build.rs                    # Windows simge ve sürüm kaynağı gömme
 ├── Makefile                    # Derleme, test ve paketleme hedefleri
 ├── .github/workflows/          # Release iş akışı (macOS & Windows)
 ├── src/                        # Motor, IR, geçişler (exceptions, lifetimes), build_meta, auto_heal, audit, hybrid, git_diff, explain, sunucu, doğrulayıcı
-├── ui/                         # Kinetic Forge & Bridge Stüdyo arayüzü (EN / TR, ⌘K Komut Paleti, Denetim, Açıklama, Kıyaslama Gezgini)
+├── ui/                         # Graphite Workbench Stüdyo arayüzü (EN / TR, ⌘K Komut Paleti, ⌘B Kenar Çubuğu, Denetim, Açıklama, Kıyaslama Gezgini)
 ├── packaging/                  # Homebrew, Scoop ve Winget manifestleri
 ├── desktop/
 │   ├── macos/                  # macOS WKWebView uygulaması ve DMG betikleri

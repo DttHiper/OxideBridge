@@ -86,7 +86,7 @@ extern uint16_t oxide_bridge_start_embedded_server(const char *resource_dir);
     [self.window setTitle:@"OxideBridge — C++ ↔ Rust Studio"];
     [self.window setMinSize:NSMakeSize(920, 620)];
     [self.window setAppearance:[NSAppearance appearanceNamed:NSAppearanceNameDarkAqua]];
-    [self.window setBackgroundColor:[NSColor colorWithSRGBRed:0.027 green:0.031 blue:0.043 alpha:1.0]];
+    [self.window setBackgroundColor:[NSColor colorWithSRGBRed:0.078 green:0.078 blue:0.082 alpha:1.0]];
     [self.window center];
 
     WKWebViewConfiguration *config = [[WKWebViewConfiguration alloc] init];
