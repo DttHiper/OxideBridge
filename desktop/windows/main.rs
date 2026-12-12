@@ -9,6 +9,23 @@ use std::path::PathBuf;
 #[cfg(target_os = "windows")]
 use std::process::Command;
 
+fn localized(english: &'static str, turkish: &'static str) -> &'static str {
+    #[cfg(windows)]
+    {
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn GetUserDefaultUILanguage() -> u16;
+        }
+        // The low ten bits of a LANGID identify the primary language.
+        if unsafe { GetUserDefaultUILanguage() } & 0x03ff == 0x1f {
+            return turkish;
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = turkish;
+    english
+}
+
 fn main() {
     let resource_dir = env::current_exe()
         .ok()
@@ -17,7 +34,8 @@ fn main() {
     let port = match server::start_embedded_ephemeral(resource_dir) {
         Ok(p) => p,
         Err(e) => {
-            show_error(&format!("OxideBridge sunucusu başlatılamadı:\n{}", e));
+            let message = localized("Could not start the OxideBridge server.", "OxideBridge sunucusu başlatılamadı.");
+            show_error(&format!("{}\n{}", message, e));
             return;
         }
     };
@@ -93,8 +111,11 @@ fn launch_windows_desktop(url: &str) {
     // Fallback: open in default browser and keep server alive until user closes the dialog.
     server::open_url(url);
     show_info(&format!(
-        "OxideBridge tarayıcınızda açıldı:\n{}\n\nSunucuyu durdurup uygulamayı kapatmak için Tamam'a tıklayın.",
-        url
+        "{}\n{}\n\n{}",
+        localized("OxideBridge opened in your browser.", "OxideBridge tarayıcınızda açıldı."),
+        url,
+        localized("Click OK to stop the server and close the app.",
+                  "Sunucuyu durdurup uygulamayı kapatmak için Tamam'a tıklayın.")
     ));
 }
 
@@ -129,7 +150,7 @@ fn show_info(msg: &str) {
 fn show_error(msg: &str) {
     #[cfg(target_os = "windows")]
     {
-        show_message_box("OxideBridge Hatası", msg, 0x0000_0010); // MB_ICONERROR
+        show_message_box(localized("OxideBridge Error", "OxideBridge Hatası"), msg, 0x0000_0010); // MB_ICONERROR
     }
     #[cfg(not(target_os = "windows"))]
     {

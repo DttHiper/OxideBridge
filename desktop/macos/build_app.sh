@@ -10,7 +10,12 @@ RESOURCES_DIR="$CONTENTS_DIR/Resources"
 cd "$ROOT_DIR"
 
 echo "==> 1/5 Building Rust staticlib (liboxide_bridge.a)..."
-cargo build --release
+export MACOSX_DEPLOYMENT_TARGET=12.0
+for target in aarch64-apple-darwin x86_64-apple-darwin; do
+    cargo build --release --lib --target "$target"
+done
+lipo -create target/{aarch64,x86_64}-apple-darwin/release/liboxide_bridge.a \
+    -output target/liboxide_bridge_universal.a
 
 echo "==> 2/5 Creating OxideBridge.app bundle structure..."
 rm -rf "$APP_DIR"
@@ -28,9 +33,9 @@ cat > "$CONTENTS_DIR/Info.plist" << 'PLIST'
     <key>CFBundleIdentifier</key>
     <string>com.oxidebridge.studio</string>
     <key>CFBundleVersion</key>
-    <string>1.6.0</string>
+    <string>1.6.1</string>
     <key>CFBundleShortVersionString</key>
-    <string>1.6.0</string>
+    <string>1.6.1</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleExecutable</key>
@@ -62,15 +67,22 @@ echo "==> 4/5 Generating AppIcon.icns..."
 CLANG_MODULE_CACHE_PATH=/tmp/oxide_clang_cache swift -module-cache-path /tmp/oxide_swift_cache "$ROOT_DIR/desktop/macos/make_icon.swift" "$RESOURCES_DIR/AppIcon.icns"
 
 echo "==> 5/5 Compiling & linking native macOS app..."
-clang -fobjc-arc -O2 -Wall \
+clang -arch arm64 -arch x86_64 -fobjc-arc -O2 -Wall \
     "$ROOT_DIR/desktop/macos/main.m" \
-    "$ROOT_DIR/target/release/liboxide_bridge.a" \
+    "$ROOT_DIR/target/liboxide_bridge_universal.a" \
     -framework Cocoa \
     -framework WebKit \
     -framework Security \
     -liconv -lpthread -ldl -lm \
     -o "$MACOS_DIR/OxideBridge"
 
+architectures="$(lipo -archs "$MACOS_DIR/OxideBridge")"
+for arch in arm64 x86_64; do
+    if [[ " $architectures " != *" $arch "* ]]; then
+        echo "Missing macOS architecture: $arch" >&2
+        exit 1
+    fi
+done
 codesign --force --deep --sign - "$APP_DIR"
 
 echo ""

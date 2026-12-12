@@ -1,3 +1,5 @@
+mod execution;
+use execution::{compare_results, run_binary_timed, run_binary_with_stdin};
 use crate::diagnostics::Language;
 use std::collections::BTreeMap;
 use std::fs;
@@ -66,7 +68,7 @@ pub fn normalize_cpp_std(raw: Option<&str>) -> &'static str {
     }
 }
 
-/// Compiles and executes both original and transpiled code, verifying identical stdout.
+/// Compiles and executes both original and transpiled code, verifying stdout and exit status.
 pub fn verify_equivalence(
     orig_code: &str,
     from: Language,
@@ -169,34 +171,22 @@ pub fn verify_equivalence_with_options(
 
     let mut case_results = Vec::new();
     let (orig_out, target_out, orig_run_us, target_run_us, mut success, mut error) = if cases.is_empty() {
-        let (orig_out, orig_run_us) = match run_binary_timed(&orig_bin) {
+        let (orig_out, orig_exit, orig_run_us) = match run_binary_timed(&orig_bin) {
             Ok(o) => o,
             Err(e) => {
                 let _ = fs::remove_dir_all(&tmp_dir);
                 return fail_report(format!("Original execution failed: {}", e));
             }
         };
-        let (target_out, target_run_us) = match run_binary_timed(&target_bin) {
+        let (target_out, target_exit, target_run_us) = match run_binary_timed(&target_bin) {
             Ok(o) => o,
             Err(e) => {
                 let _ = fs::remove_dir_all(&tmp_dir);
                 return fail_report(format!("Transpiled execution failed: {}", e));
             }
         };
-        let orig_norm = orig_out.replace("\r\n", "\n");
-        let target_norm = target_out.replace("\r\n", "\n");
-        let ok = orig_norm == target_norm;
-        let err = if ok {
-            None
-        } else {
-            Some(format!(
-                "Stdout mismatch!\n--- Original ({}) ---\n{}\n--- Transpiled ({}) ---\n{}",
-                from.display_name(),
-                orig_out,
-                to.display_name(),
-                target_out
-            ))
-        };
+        let err = compare_results(&orig_out, &target_out, orig_exit, target_exit);
+        let ok = err.is_none();
         (orig_out, target_out, orig_run_us, target_run_us, ok, err)
     } else {
         let mut all_ok = true;
@@ -301,7 +291,7 @@ pub fn verify_equivalence_with_options(
 }
 
 /// Compiles and executes a multi-file C++ project and its transpiled modular Rust crate,
-/// verifying identical stdout.
+/// verifying stdout and exit status.
 pub fn verify_cpp_project_equivalence(
     cpp_files: &[crate::project::ProjectFile],
     rust_files: &[crate::project::ProjectFile],
@@ -439,14 +429,14 @@ pub fn verify_cpp_project_equivalence_with_std(
     let orig_bin_bytes = fs::metadata(&orig_bin).map(|m| m.len()).unwrap_or(0);
     let target_bin_bytes = fs::metadata(&target_bin).map(|m| m.len()).unwrap_or(0);
 
-    let (orig_stdout, orig_run_us) = match run_binary_timed(&orig_bin) {
+    let (orig_stdout, orig_exit, orig_run_us) = match run_binary_timed(&orig_bin) {
         Ok(o) => o,
         Err(e) => {
             let _ = fs::remove_dir_all(&tmp_dir);
             return fail_report(format!("Original project execution failed: {}", e));
         }
     };
-    let (target_stdout, target_run_us) = match run_binary_timed(&target_bin) {
+    let (target_stdout, target_exit, target_run_us) = match run_binary_timed(&target_bin) {
         Ok(o) => o,
         Err(e) => {
             let _ = fs::remove_dir_all(&tmp_dir);
@@ -455,17 +445,8 @@ pub fn verify_cpp_project_equivalence_with_std(
     };
 
     let _ = fs::remove_dir_all(&tmp_dir);
-    let orig_norm = orig_stdout.replace("\r\n", "\n");
-    let target_norm = target_stdout.replace("\r\n", "\n");
-    let success = orig_norm == target_norm;
-    let error = if success {
-        None
-    } else {
-        Some(format!(
-            "Stdout mismatch!\n--- Original (C++) ---\n{}\n--- Transpiled (Rust) ---\n{}",
-            orig_stdout, target_stdout
-        ))
-    };
+    let error = compare_results(&orig_stdout, &target_stdout, orig_exit, target_exit);
+    let success = error.is_none();
 
     VerifyReport {
         success,
@@ -620,14 +601,14 @@ pub fn verify_rust_project_equivalence(
     let orig_bin_bytes = fs::metadata(&orig_bin).map(|m| m.len()).unwrap_or(0);
     let target_bin_bytes = fs::metadata(&target_bin).map(|m| m.len()).unwrap_or(0);
 
-    let (orig_stdout, orig_run_us) = match run_binary_timed(&orig_bin) {
+    let (orig_stdout, orig_exit, orig_run_us) = match run_binary_timed(&orig_bin) {
         Ok(o) => o,
         Err(e) => {
             let _ = fs::remove_dir_all(&tmp_dir);
             return fail_report(format!("Original Rust project execution failed: {}", e));
         }
     };
-    let (target_stdout, target_run_us) = match run_binary_timed(&target_bin) {
+    let (target_stdout, target_exit, target_run_us) = match run_binary_timed(&target_bin) {
         Ok(o) => o,
         Err(e) => {
             let _ = fs::remove_dir_all(&tmp_dir);
@@ -636,17 +617,8 @@ pub fn verify_rust_project_equivalence(
     };
 
     let _ = fs::remove_dir_all(&tmp_dir);
-    let orig_norm = orig_stdout.replace("\r\n", "\n");
-    let target_norm = target_stdout.replace("\r\n", "\n");
-    let success = orig_norm == target_norm;
-    let error = if success {
-        None
-    } else {
-        Some(format!(
-            "Stdout mismatch!\n--- Original (Rust) ---\n{}\n--- Transpiled (C++) ---\n{}",
-            orig_stdout, target_stdout
-        ))
-    };
+    let error = compare_results(&orig_stdout, &target_stdout, orig_exit, target_exit);
+    let success = error.is_none();
 
     VerifyReport {
         success,
@@ -800,60 +772,6 @@ fn compile_file_with_ctx(
         Ok(o) => (ms, Some(String::from_utf8_lossy(&o.stderr).into_owned())),
         Err(e) => (ms, Some(format!("Failed to invoke compiler: {}", e))),
     }
-}
-
-fn run_binary_timed(bin: &Path) -> Result<(String, u128), String> {
-    let t0 = Instant::now();
-    let output = new_cmd(bin)
-        .output()
-        .map_err(|e| format!("Failed to run binary: {}", e))?;
-    let first_us = t0.elapsed().as_micros();
-    if !output.status.success() {
-        return Err(format!(
-            "Exited with code {:?}: {}",
-            output.status.code(),
-            String::from_utf8_lossy(&output.stderr)
-        ));
-    }
-    let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
-
-    let run_us = if first_us < 40_000 {
-        let mut samples = vec![first_us];
-        for _ in 0..2 {
-            let t = Instant::now();
-            if let Ok(o) = new_cmd(bin).output() {
-                if o.status.success() {
-                    samples.push(t.elapsed().as_micros());
-                }
-            }
-        }
-        samples.sort_unstable();
-        samples[samples.len() / 2]
-    } else {
-        first_us
-    };
-
-    Ok((stdout, run_us))
-}
-
-fn run_binary_with_stdin(bin: &Path, stdin_data: &str) -> Result<(String, i32, u128), String> {
-    let t0 = Instant::now();
-    let mut child = new_cmd(bin)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|e| format!("Failed to spawn binary: {}", e))?;
-    if let Some(mut sin) = child.stdin.take() {
-        let _ = sin.write_all(stdin_data.as_bytes());
-    }
-    let output = child
-        .wait_with_output()
-        .map_err(|e| format!("Failed waiting on binary: {}", e))?;
-    let elapsed_us = t0.elapsed().as_micros();
-    let code = output.status.code().unwrap_or(-1);
-    let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
-    Ok((stdout, code, elapsed_us))
 }
 
 fn run_sanitizers_and_miri(

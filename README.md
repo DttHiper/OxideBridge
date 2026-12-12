@@ -32,6 +32,7 @@ In addition to single-file **C++ ↔ Rust** transpilation, it supports **bidirec
   - Both directions support folder selection, drag-and-drop, and one-click **ZIP** export.
 - **Advanced Equivalence Verification & Auto-Heal (`--verify`, `--auto-heal`, `--inputs`, `--fuzz-bounds`, `--sanitizers`)**:
   - Compiles both source and target code with `clang++`/`g++` and `rustc`, compares `stdout` outputs and exit codes, and benchmarks compile time, runtime execution (`µs`), and binary size.
+  - Single-file and project verification accept matching nonzero exit codes when output also matches. Signal termination fails verification.
   - **`--auto-heal`**: Parses `rustc` / `clang++` `stderr` on verification failure and applies deterministic repair rules (up to 3 attempts) for common borrow, lifetime, `mut`, and numeric cast errors, reporting every applied fix in CLI and UI.
   - **`--git-diff [ref]`**: Incrementally transpiles and verifies only changed `.cpp`/`.h`/`.rs` files (and dependent modules when headers change) in `batch` and `verify`.
   - Supports multi-scenario stdin testing (`--inputs <file>`), automatic boundary fuzzing (`--fuzz-bounds`: `0`, `-1`, `1`, `INT_MAX`, `INT_MIN`, empty input), C++ ASan/UBSan (`--sanitizers` with graceful fallback), and optional `cargo miri` checks.
@@ -41,7 +42,7 @@ In addition to single-file **C++ ↔ Rust** transpilation, it supports **bidirec
 - **Code Quality Scoring, Quick-Fix & Formatting**:
   - **Safety & Modernity Analyzer**: Computes an `A+`–`D` quality grade with actionable **Quick-Fix** suggestions (`rule_id`, line, EN/TR message, one-click **Apply Fix** in the UI) for redundant `.clone()`, raw pointer loops, and `unsafe` blocks.
   - **Code Formatting**: Integrates with `rustfmt` and `clang-format` (manual or auto-format on transpile).
-- **Interactive Studio UI (v1.6.0 — Graphite Workbench)**:
+- **Interactive Studio UI (v1.6.1 — Graphite Workbench)**:
   - **Collapsible Studio Sidebar & Graphite Palette**: Grouped navigation (`Studio` / `Analysis`) with `⌘B` sidebar toggle (auto-collapsing on compact windows), flat geometric OxideBridge mark, high-contrast Graphite Dark/Light themes, `⌘K` **Command Palette**, native top-layer `<dialog>` modals, and tabular microsecond pipeline telemetry.
   - **Container-Responsive Split Workbench**: Drag-to-resize split panes with a 16px precision bridge spine, container-query pane headers that never overlap when narrowed, inline direction swapper, and Source Map alignment (`Source ↔ Target ↔ IR Inspector`).
   - **Full Studio Suite**: Live Mode, Single/Multi-File modes, **Explain Mode** (`?` popovers in EN/TR), **Audit** tab, **Benchmark & Example Explorer** (clean gridded pure-SVG horizontal bar charts with speedup/size ratios), curved-Bézier **Interactive Dependency Graph**, **Settings Diff** (color-coded `−`/`+` markers, inline token diff highlights, collapsible unchanged hunks, symmetric split view, Strict Safe `#![forbid(unsafe_code)]` codegen, `C++ Exceptions` preset & direction-aware defaults), **English / Turkish** UI, and GitHub Releases updater.
@@ -63,6 +64,8 @@ Rust Source (.rs)         ──▶ [Rust Lexer & Parser]          ──┘    
 Download the pre-built package for your operating system from the [Releases](https://github.com/DttHiper/OxideBridge/releases) page.
 
 ### macOS (`OxideBridge.dmg`)
+
+The v1.6.1 Universal 2 disk image supports both Apple Silicon and Intel Macs. Native startup messages use Turkish for Turkish systems and English otherwise.
 
 1. Download **`OxideBridge.dmg`** from the latest release and double-click to open it.
 2. Drag **`OxideBridge.app`** into the **`Applications`** folder.
@@ -95,7 +98,7 @@ Download the pre-built package for your operating system from the [Releases](htt
 
 - **Rust 1.80+** (`rustc` and `cargo`)
 - **C++20 Compiler** (`clang++` or `g++` — only needed for `--verify` and integration tests)
-- **Python 3** *(optional — for the E2E verification script)*
+- **Python 3 and clang++** (for the Python E2E suite)
 
 ### Build & Test
 
@@ -127,6 +130,7 @@ make ui
 ### Packaging Desktop Apps
 
 ```bash
+rustup target add aarch64-apple-darwin x86_64-apple-darwin  # macOS
 make app          # macOS: OxideBridge.app
 make dmg          # macOS: OxideBridge.dmg
 make win          # Windows x64: OxideBridge-Windows-x64.zip (requires mingw-w64 + x86_64-pc-windows-gnu)
@@ -144,6 +148,8 @@ To package directly on Windows (PowerShell):
 - **macOS (Homebrew)**: Formula template in [`packaging/homebrew/oxidebridge.rb`](packaging/homebrew/oxidebridge.rb)
 - **Windows (Scoop / Winget)**: Manifests in [`packaging/scoop/oxidebridge.json`](packaging/scoop/oxidebridge.json) and [`packaging/winget/`](packaging/winget/)
 
+The Windows manifests use the SHA-256 and paths of the v1.6.1 release ZIP. Refresh both hashes from the distributed ZIP for each release.
+
 ### Command-Line Interface (CLI)
 
 ```bash
@@ -153,7 +159,7 @@ To package directly on Windows (PowerShell):
 # Pipe stdin -> stdout (logs to stderr)
 cat examples/cpp_to_rust/01_basics_and_math.cpp | ./target/release/oxide-bridge transpile - --from cpp --to rust
 
-# Rust -> C++20 with equivalence, auto-heal, boundary fuzzing, and sanitizer verification
+# Equivalence, auto-heal, boundary fuzzing and sanitizer checks
 ./target/release/oxide-bridge verify examples/v1_3_features/stdin_calc.cpp --fuzz-bounds --sanitizers --auto-heal
 ./target/release/oxide-bridge transpile examples/rust_to_cpp/01_basics_and_math.rs -o out.cpp --verify --cpp-exceptions
 
@@ -185,12 +191,13 @@ cat examples/cpp_to_rust/01_basics_and_math.cpp | ./target/release/oxide-bridge 
 
 ```text
 OxideBridge/
-├── Cargo.toml                  # Crate & binary definitions (v1.6.0)
+├── Cargo.toml                  # Crate & binary definitions (v1.6.1)
 ├── LICENSE                     # MIT License
 ├── build.rs                    # Windows icon & version resource embedding
 ├── Makefile                    # Build, test, UI, and packaging targets
 ├── .github/workflows/          # Release workflow (macOS & Windows)
 ├── src/                        # Engine, IR, passes (exceptions, lifetimes), build_meta, auto_heal, audit, hybrid, git_diff, explain, server, verifier
+│   └── verifier/execution.rs    # Process execution and result comparison
 ├── ui/                         # Graphite Workbench Studio UI (EN / TR, ⌘K Command Palette, ⌘B Sidebar, Audit, Explain, Benchmark Explorer)
 ├── packaging/                  # Homebrew, Scoop, and Winget manifests
 ├── desktop/

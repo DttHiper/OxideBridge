@@ -32,6 +32,7 @@ Tek dosya **C++ ↔ Rust** çevirisinin yanı sıra **çift yönlü çoklu dosya
   - Her iki yön de klasör seçimi, sürükle-bırak ve tek tıkla **ZIP** dışa aktarmayı destekler.
 - **Gelişmiş Eşdeğerlik Doğrulama ve Otomatik Onarım (`--verify`, `--auto-heal`, `--inputs`, `--fuzz-bounds`, `--sanitizers`)**:
   - Kaynak ve hedef kodu `clang++`/`g++` ve `rustc` ile derleyip `stdout` ile çıkış kodlarını karşılaştırır; derleme/çalışma süresi (`µs`) ve ikili dosya boyutunu kıyaslar.
+  - Tek dosya ve proje doğrulamasında aynı çıktıyı üreten iki programın eşit, sıfır dışı çıkış kodları da kabul edilir. Sinyalle sonlanan süreçler doğrulamayı geçemez.
   - **`--auto-heal`**: Doğrulama hatasında `rustc` / `clang++` `stderr` çıktısını ayrıştırır; yaygın ödünç alma, ömür, `mut` ve sayısal dönüşüm hataları için deterministik düzeltmeleri (en fazla 3 deneme) uygular ve yapılan onarımları CLI ile arayüzde özetler.
   - **`--git-diff [ref]`**: `batch` ve `verify` komutlarında yalnızca değişen `.cpp`/`.h`/`.rs` dosyalarını (ve değişen başlıklara bağlı modülleri) artımlı olarak yeniden dönüştürür.
   - `--inputs <dosya>` ile çoklu `stdin` senaryolarını, `--fuzz-bounds` ile sınır değerleri (`0`, `-1`, `1`, `INT_MAX`, `INT_MIN`, boş girdi), `--sanitizers` ile C++ ASan/UBSan ve opsiyonel `cargo miri` kontrollerini çalıştırır.
@@ -41,7 +42,7 @@ Tek dosya **C++ ↔ Rust** çevirisinin yanı sıra **çift yönlü çoklu dosya
 - **Kalite Puanlama, Quick-Fix ve Biçimlendirme**:
   - **Güvenlik ve Modernlik Analizörü**: `A+`–`D` kalite puanının yanında gereksiz `.clone()`, ham işaretçi döngüleri ve `unsafe` blokları için tek tıkla uygulanabilir **Quick-Fix** önerileri sunar.
   - **Kod Biçimlendirme**: Sistemde mevcutsa `rustfmt` ve `clang-format` ile tek tıkla veya otomatik biçimlendirme yapar.
-- **Etkileşimli Stüdyo (v1.6.0 — Graphite Workbench)**:
+- **Etkileşimli Stüdyo (v1.6.1 — Graphite Workbench)**:
   - **Daraltılabilir Stüdyo Kenar Çubuğu ve Grafit Palet**: `Studio` / `Analysis` gruplu gezinme, `⌘B` ile daraltılabilen kenar çubuğu (dar pencerelerde otomatik daralma), düz geometrik OxideBridge logosu, yüksek kontrastlı Grafit Koyu/Açık temalar, `⌘K` **Komut Paleti**, native `<dialog>` pencereler ve tablo-hizalı mikrosaniye telemetrisi.
   - **Konteyner Duyarlı Bölünmüş Çalışma Alanı**: Sürüklenebilir bölünmüş paneller, 16px hassas köprü cetveli, daraltıldığında taşmayan container-query panel başlıkları ve Satır Eşleme (`Kaynak ↔ Hedef ↔ IR İnceleyici`).
   - **Tam Stüdyo Araçları**: Canlı Mod, Tek/Çoklu Dosya modu, **Açıklama Modu (Explain)** (EN/TR baloncuklar), **Denetim (Audit)** sekmesi, **Kıyaslama ve Örnek Gezgini** (ızgaralı saf SVG yatay çubuk grafikler), eğrisel Bézier **Etkileşimli Bağımlılık Grafiği**, **Ayarlar Arası Diff** (renkli `−`/`+` işaretleri, satır içi fark vurgusu, daraltılabilir değişmeyen bloklar, simetrik bölünmüş görünüm, Katı Güvenlik `#![forbid(unsafe_code)]` kod üretimi, `C++ İstisnaları` önayarı ve yöne duyarlı varsayılanlar), **İngilizce / Türkçe** arayüz ve GitHub Releases güncelleyici.
@@ -63,6 +64,8 @@ Rust Kaynak (.rs)         ──▶ [Rust Lexer & Parser]          ──┘    
 Kaynak koddan derlemeden kullanmak için [Releases](https://github.com/DttHiper/OxideBridge/releases) sayfasından işletim sisteminize uygun paketi indirin.
 
 ### macOS (`OxideBridge.dmg`)
+
+v1.6.1 Universal 2 paketi Apple Silicon ve Intel Mac’leri destekler. Başlangıç mesajları sistem dili Türkçeyse Türkçe, diğer durumlarda İngilizce gösterilir.
 
 1. En güncel sürümden **`OxideBridge.dmg`** dosyasını indirin ve çift tıklayarak açın.
 2. **`OxideBridge.app`** simgesini **`Applications`** klasörüne sürükleyin.
@@ -95,7 +98,7 @@ Kaynak koddan derlemeden kullanmak için [Releases](https://github.com/DttHiper/
 
 - **Rust 1.80+** (`rustc` ve `cargo`)
 - **C++20 Derleyici** (`clang++` veya `g++` — yalnızca `--verify` ve entegrasyon testleri için)
-- **Python 3** *(isteğe bağlı — E2E betiği için)*
+- **Python 3 ve clang++** (Python E2E betiği için)
 
 ### Derleme ve Test
 
@@ -127,6 +130,7 @@ make ui
 ### Masaüstü Paketlerini Oluşturma
 
 ```bash
+rustup target add aarch64-apple-darwin x86_64-apple-darwin  # macOS
 make app          # macOS: OxideBridge.app
 make dmg          # macOS: OxideBridge.dmg
 make win          # Windows x64: OxideBridge-Windows-x64.zip (mingw-w64 + x86_64-pc-windows-gnu)
@@ -144,6 +148,8 @@ Windows üzerinde doğrudan paketlemek için (PowerShell):
 - **macOS (Homebrew)**: [`packaging/homebrew/oxidebridge.rb`](packaging/homebrew/oxidebridge.rb)
 - **Windows (Scoop / Winget)**: [`packaging/scoop/oxidebridge.json`](packaging/scoop/oxidebridge.json) ve [`packaging/winget/`](packaging/winget/)
 
+Windows manifestlerindeki SHA-256 ve dosya yolları v1.6.1 ZIP paketine aittir. Yeni sürümde iki özeti de dağıtılan ZIP üzerinden yenileyin.
+
 ### Komut Satırı (CLI)
 
 ```bash
@@ -153,7 +159,7 @@ Windows üzerinde doğrudan paketlemek için (PowerShell):
 # Pipe stdin -> stdout (loglar stderr'e yazılır)
 cat examples/cpp_to_rust/01_basics_and_math.cpp | ./target/release/oxide-bridge transpile - --from cpp --to rust
 
-# Eşdeğerlik, otomatik onarım (--auto-heal), sınır taraması ve sanitizer doğrulaması
+# Eşdeğerlik, otomatik onarım, sınır değerleri ve sanitizer kontrolleri
 ./target/release/oxide-bridge verify examples/v1_3_features/stdin_calc.cpp --fuzz-bounds --sanitizers --auto-heal
 ./target/release/oxide-bridge transpile examples/rust_to_cpp/01_basics_and_math.rs -o out.cpp --verify --cpp-exceptions
 
@@ -185,12 +191,13 @@ cat examples/cpp_to_rust/01_basics_and_math.cpp | ./target/release/oxide-bridge 
 
 ```text
 OxideBridge/
-├── Cargo.toml                  # Paket ve ikili dosya tanımları (v1.6.0)
+├── Cargo.toml                  # Paket ve ikili dosya tanımları (v1.6.1)
 ├── LICENSE                     # MIT Lisansı
 ├── build.rs                    # Windows simge ve sürüm kaynağı gömme
 ├── Makefile                    # Derleme, test ve paketleme hedefleri
 ├── .github/workflows/          # Release iş akışı (macOS & Windows)
 ├── src/                        # Motor, IR, geçişler (exceptions, lifetimes), build_meta, auto_heal, audit, hybrid, git_diff, explain, sunucu, doğrulayıcı
+│   └── verifier/execution.rs    # Süreç çalıştırma ve sonuç karşılaştırma
 ├── ui/                         # Graphite Workbench Stüdyo arayüzü (EN / TR, ⌘K Komut Paleti, ⌘B Kenar Çubuğu, Denetim, Açıklama, Kıyaslama Gezgini)
 ├── packaging/                  # Homebrew, Scoop ve Winget manifestleri
 ├── desktop/

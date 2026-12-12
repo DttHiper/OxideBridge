@@ -66,8 +66,11 @@ extern uint16_t oxide_bridge_start_embedded_server(const char *resource_dir);
     uint16_t port = oxide_bridge_start_embedded_server([resPath UTF8String]);
     if (port == 0) {
         NSAlert *alert = [[NSAlert alloc] init];
-        [alert setMessageText:@"OxideBridge Başlatılamadı"];
-        [alert setInformativeText:@"Yerel dönüştürücü sunucusu başlatılırken bir hata oluştu."];
+        BOOL turkish = [[[NSLocale preferredLanguages] firstObject] hasPrefix:@"tr"];
+        [alert setMessageText:turkish ? @"OxideBridge Başlatılamadı" : @"OxideBridge Could Not Start"];
+        [alert setInformativeText:turkish
+            ? @"Yerel dönüştürücü sunucusu başlatılırken bir hata oluştu."
+            : @"The local conversion server could not start."];
         [alert runModal];
         [NSApp terminate:nil];
         return;

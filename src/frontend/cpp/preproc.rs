@@ -147,7 +147,7 @@ fn preprocess_inner(
                 if after_ifndef.starts_with(char::is_whitespace) {
                     let sym = after_ifndef.split_whitespace().next().unwrap_or("");
                     let is_top_guard = !seen_non_comment_code
-                        && macros.get(sym).is_none_or(|m| m.body.is_empty());
+                        && macros.get(sym).map_or(true, |m| m.body.is_empty());
                     let cond = active && (!macros.contains_key(sym) || is_top_guard);
                     cond_stack.push((active, cond, cond));
                     seen_non_comment_code = true;

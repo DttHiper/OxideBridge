@@ -51,8 +51,8 @@ def verify_suite(src_dir: pathlib.Path, out_dir: pathlib.Path, from_lang: str, t
 
             r_orig = run_cmd([str(orig_bin)])
             r_tgt = run_cmd([str(tgt_bin)])
-            if r_orig.returncode != 0 or r_tgt.returncode != 0:
-                results.append((src.name, "RUNTIME_FAIL", tr_ms, r_tgt.stderr.strip()))
+            if r_orig.returncode < 0 or r_orig.returncode != r_tgt.returncode:
+                results.append((src.name, "RUNTIME_FAIL", tr_ms, f"exit {r_orig.returncode}/{r_tgt.returncode}: {r_tgt.stderr.strip()}"))
                 continue
 
             if r_orig.stdout.replace("\r\n", "\n") == r_tgt.stdout.replace("\r\n", "\n"):

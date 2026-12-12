@@ -1,15 +1,15 @@
 PackageIdentifier: OxideBridge.OxideBridge
-PackageVersion: 1.6.0
+PackageVersion: 1.6.1
 InstallerType: zip
 NestedInstallerType: portable
 NestedInstallerFiles:
-  - RelativeFilePath: oxide-bridge.exe
+  - RelativeFilePath: OxideBridge-Windows-x64\oxide-bridge.exe
     PortableCommandAlias: oxide-bridge
-  - RelativeFilePath: OxideBridge.exe
+  - RelativeFilePath: OxideBridge-Windows-x64\OxideBridge.exe
     PortableCommandAlias: OxideBridge
 Installers:
   - Architecture: x64
-    InstallerUrl: https://github.com/dtthiper/OxideBridge/releases/download/v1.6.0/OxideBridge-Windows-x64.zip
-    InstallerSha256: REPLACE_WITH_SHA256_AFTER_RELEASE
+    InstallerUrl: https://github.com/dtthiper/OxideBridge/releases/download/v1.6.1/OxideBridge-Windows-x64.zip
+    InstallerSha256: 7C8192E122AA39F0CEF1FDCCC41B3CC2ED172A6680F24FD91307A89DD069FA45
 ManifestType: installer
 ManifestVersion: 1.6.0

@@ -32,7 +32,7 @@ pub fn verify_with_auto_heal(
     let mut current = target_code.to_string();
     let mut actions = Vec::new();
     let mut attempts = 0usize;
-    let limit = max_attempts.max(1);
+    let limit = max_attempts.min(3);
 
     let mut report = verify_equivalence_with_options(orig_code, from, &current, to, vopts);
     if report.success {
@@ -182,8 +182,12 @@ fn heal_rust_from_stderr(code: &str, stderr: &str, attempt: usize) -> (String, V
         let var_name = extract_backtick_ident_after(stderr, "use of moved value: `")
             .or_else(|| extract_backtick_ident_after(stderr, "borrow of moved value: `"));
         if let Some(vname) = var_name {
-            let move_line = extract_rustc_line_near(stderr, "value moved here")
-                .or_else(|| extract_rustc_line_near(stderr, "move occurs because"));
+            // rustc points the main arrow at the later use. Follow the numbered
+            // source line immediately preceding the move annotation instead.
+            let move_line = stderr.lines().take_while(|line| !line.contains("value moved here"))
+                .filter_map(|line| line.split_once('|')?.0.trim().parse::<usize>().ok())
+                .last()
+                .filter(|_| stderr.contains("value moved here"));
             if let Some(ml) = move_line {
                 if ml >= 1 && ml <= lines.len() {
                     let idx = ml - 1;
@@ -354,7 +358,9 @@ fn heal_cpp_from_stderr(code: &str, stderr: &str, attempt: usize) -> (String, Ve
         if let Some(err_line) = extract_cpp_line(stderr) {
             if err_line >= 1 && err_line <= lines.len() {
                 for idx in (0..err_line).rev() {
-                    if lines[idx].contains("const ") && lines[idx].contains('=') {
+                    let Some((declaration, _)) = lines[idx].split_once('=') else { continue };
+                    let Some(name) = declaration.split_whitespace().last() else { continue };
+                    if declaration.contains("const ") && stderr.contains(&format!("variable '{}'", name)) {
                         lines[idx] = lines[idx].replacen("const ", "", 1);
                         actions.push(HealAction {
                             attempt,
@@ -498,7 +504,6 @@ fn add_explicit_lifetime_to_fn_line(line: &str) -> Option<String> {
     }
     let rest = &line[paren..];
     let rest_with_lt = rest
-        .replace("&mut ", "&'a mut ")
         .replace(": &", ": &'a ")
         .replace("-> &", "-> &'a ");
     out.push_str(&rest_with_lt);
@@ -558,4 +563,44 @@ fn extract_caret_line_ident(stderr: &str, code_line: &str) -> Option<String> {
         }
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn repairs_are_local_and_reported_in_both_languages() {
+        use Language::{Cpp, Rust};
+        let cases = [
+            (Rust, "let x = 1;\nx += 1;", "cannot assign twice to immutable variable `x`\n--> main.rs:2:1",
+             "missing-mut", "let mut x = 1;\nx += 1;"),
+            (Rust, "fn push(xs: &Vec<i32>) {\nxs.push(1);\n}",
+             "cannot borrow `*xs` as mutable, as it is behind a `&` reference\n--> main.rs:2:1",
+             "mut-ref-param", "fn push(xs: &mut Vec<i32>) {\nxs.push(1);\n}"),
+            (Rust, "take(value);\nread(value);",
+             "use of moved value: `value`\n--> main.rs:2:6\n1 | take(value);\n  |      ^^^^^ value moved here",
+             "use-of-moved-value", "take(value.clone());\nread(value);"),
+            (Rust, "fn pick(x: &mut i32, y: &i32) -> &i32 { x }",
+             "missing lifetime specifier\n--> main.rs:1:32",
+             "missing-lifetime", "fn pick<'a>(x: &'a mut i32, y: &'a i32) -> &'a i32 { x }"),
+            (Rust, "let n: i64 = value;", "mismatched types\n--> main.rs:1:14\nexpected `i64`, found `i32`",
+             "mismatched-types-numeric", "let n: i64 = (value as i64);"),
+            (Rust, "let s: &str = value;", "mismatched types\n--> main.rs:1:15\nexpected `&str`, found `String`",
+             "mismatched-types-borrow", "let s: &str = &value;"),
+            (Cpp, "std::optional<int> x;", "no template named 'optional' in namespace 'std'",
+             "missing-cpp-header", "#include <optional>\nstd::optional<int> x;"),
+            (Cpp, "const int x = 1;\nconst int y = 2;\nx = y;",
+             "main.cpp:3:1: error: cannot assign to variable 'x' with const-qualified type",
+             "drop-const-local", "int x = 1;\nconst int y = 2;\nx = y;"),
+        ];
+        for (lang, source, diagnostic, rule, expected) in cases {
+            let (fixed, actions) = apply_deterministic_heal_pass(source, lang, diagnostic, 1);
+            assert_eq!(fixed, expected, "{}", rule);
+            assert_eq!(actions.len(), 1);
+            assert_eq!(actions[0].rule_id, rule);
+            assert!(actions[0].line.is_some());
+            assert!(!actions[0].description_en.is_empty() && !actions[0].description_tr.is_empty());
+        }
+    }
 }

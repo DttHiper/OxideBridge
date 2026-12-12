@@ -1,14 +1,15 @@
 {
-  "version": "1.6.0",
+  "version": "1.6.1",
   "description": "Zero-dependency bidirectional C++ <-> Rust transpiler, verifier, and desktop studio.",
   "homepage": "https://github.com/dtthiper/OxideBridge",
   "license": "MIT",
   "architecture": {
     "64bit": {
-      "url": "https://github.com/dtthiper/OxideBridge/releases/download/v1.6.0/OxideBridge-Windows-x64.zip",
-      "hash": "REPLACE_WITH_SHA256_AFTER_RELEASE"
+      "url": "https://github.com/dtthiper/OxideBridge/releases/download/v1.6.1/OxideBridge-Windows-x64.zip",
+      "hash": "7c8192e122aa39f0cef1fdccc41b3cc2ed172a6680f24fd91307a89dd069fa45"
     }
   },
+  "extract_dir": "OxideBridge-Windows-x64",
   "bin": [
     "oxide-bridge.exe",
     "OxideBridge.exe"

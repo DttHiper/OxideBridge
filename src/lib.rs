@@ -132,17 +132,13 @@ pub fn transpile_with_config(
     let t0 = Timer::start();
 
     let mut program = match from {
-        Language::Cpp => {
-            if opts.preproc_defines.is_empty() && opts.include_dirs.is_empty() {
-                frontend::cpp::parse_cpp(source)?
-            } else {
-                frontend::cpp::parse_cpp_with_build_context(
-                    source,
-                    &opts.preproc_defines,
-                    &opts.include_dirs,
-                )?
-            }
-        }
+        Language::Cpp => frontend::cpp::parse_for_target(
+            source,
+            &opts.preproc_defines,
+            &opts.include_dirs,
+            !opts.preproc_defines.is_empty() || !opts.include_dirs.is_empty(),
+            to,
+        )?,
         Language::Rust => frontend::rust::parse_rust(source)?,
     };
     let parse_us = t0.elapsed_us();

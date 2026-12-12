@@ -1891,3 +1891,41 @@ fn test_phase4_cli_pipe_and_packaging_assets() {
     }
 }
 
+
+#[test]
+fn verify_nonzero_exit_codes_in_both_directions() {
+    use oxide_bridge::project::ProjectFile;
+    let cpp = "int main() { return 7; }";
+    let rust = transpile_cpp_to_rust(cpp).unwrap();
+    let matched = verifier::verify_equivalence(cpp, Language::Cpp, &rust, Language::Rust);
+    assert!(matched.success, "{:?}", matched.error);
+    let mismatch = verifier::verify_equivalence(&rust, Language::Rust, "int main(){return 8;}", Language::Cpp);
+    assert!(mismatch.error.unwrap().contains("Exit code mismatch"));
+
+    let file = |path: &str, content: &str| ProjectFile { path: path.into(), content: content.into() };
+    let mut cpp_files = [
+        file("main.cpp", "int result(); int main(){return result();}"),
+        file("result.cpp", "int result(){return 7;}"),
+    ];
+    let rust_files = [
+        file("src/main.rs", "mod result; fn main(){std::process::exit(result::value());}"),
+        file("src/result.rs", "pub fn value() -> i32 { 7 }"),
+    ];
+    let report = verifier::verify_cpp_project_equivalence(&cpp_files, &rust_files);
+    assert!(report.success, "{:?}", report.error);
+    cpp_files[1].content = "int result(){return 0;}".into();
+    let report = verifier::verify_rust_project_equivalence(&rust_files, &cpp_files, None);
+    assert!(report.error.unwrap().contains("Exit code mismatch"));
+}
+
+#[test]
+fn value_matches_and_native_expressions_have_concrete_output() {
+    let source = "enum Role { Scout, Boss } fn bonus(r: Role) -> i32 { match r { Role::Scout => 3, Role::Boss => 12 } }";
+    let cpp = transpile_rust_to_cpp(source).unwrap();
+    assert!(cpp.contains("#include <stdexcept>") && cpp.contains("else throw std::logic_error"));
+    let error = transpile("int f(int n, ...) { return va_arg(args, int); }", Language::Cpp, Language::Cpp).unwrap_err();
+    assert_eq!(error.span.unwrap().line, 1);
+    assert!(error.message.contains("va_arg"));
+    let rust = transpile("fn values() -> [i32; 3] { [7; 3] }", Language::Rust, Language::Rust).unwrap();
+    assert!(rust.code.contains("[7; 3]"), "{}", rust.code);
+}

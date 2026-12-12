@@ -269,7 +269,7 @@ pub fn parse_release_info(
                 .get_number("size")
                 .map(|n| if n.is_finite() && n > 0.0 { n as u64 } else { 0 })
                 .unwrap_or(0);
-            if chosen.as_ref().is_none_or(|c| prio > c.3) {
+            if chosen.as_ref().map_or(true, |c| prio > c.3) {
                 chosen = Some((aname.to_string(), durl.to_string(), size, prio));
             }
         }

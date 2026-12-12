@@ -42,3 +42,19 @@ pub fn run_passes_with_options(
     }
     SymbolTable::from_program(program)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::frontend::cpp::parse_cpp;
+    use crate::ir::{Item, Stmt};
+
+    #[test]
+    fn mutation_is_inferred_only_for_the_written_binding() {
+        let mut program = parse_cpp("int f() { int x = 1; int y = 2; x += y; return x; }").unwrap();
+        run_passes(&mut program, Language::Rust);
+        let Item::Function(f) = &program.items[0] else { panic!("expected function") };
+        assert!(matches!(f.body[0], Stmt::VarDecl { mutable: true, .. }));
+        assert!(matches!(f.body[1], Stmt::VarDecl { mutable: false, .. }));
+    }
+}

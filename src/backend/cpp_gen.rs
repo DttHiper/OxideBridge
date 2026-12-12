@@ -1856,6 +1856,9 @@ impl<'a> CppGen<'a> {
                 }
                 let _ = writeln!(out, "{}}}", inner_pad);
             }
+            if as_return {
+                let _ = writeln!(out, "{}throw std::logic_error(\"Non-exhaustive match\");", inner_pad);
+            }
             let _ = writeln!(out, "{}}}", pad);
             return;
         }
@@ -1870,7 +1873,8 @@ impl<'a> CppGen<'a> {
                 }
                 self.emit_block_stmts(out, &arm.body, indent + 2, as_return);
                 let _ = writeln!(out, "{}}}", inner_pad);
-                break;
+                let _ = writeln!(out, "{}}}", pad);
+                return;
             }
 
             let cond = self.emit_pattern_cond(&mval, &arm.pattern);
@@ -1882,6 +1886,10 @@ impl<'a> CppGen<'a> {
             let _ = writeln!(out, "{}}}", inner_pad);
         }
 
+        if as_return {
+            let fallback = if first { "" } else { "else " };
+            let _ = writeln!(out, "{}{}throw std::logic_error(\"Non-exhaustive match\");", inner_pad, fallback);
+        }
         let _ = writeln!(out, "{}}}", pad);
     }
 
@@ -2764,13 +2772,30 @@ impl<'a> CppGen<'a> {
             Expr::StaticFieldRef { field, .. } => sanitize_cpp_ident(field),
             Expr::SizeOf(ty) => format!("sizeof({})", cpp_type(ty)),
             Expr::Move(inner) => format!("std::move({})", self.emit_expr(inner)),
-            Expr::MemberPtr { .. }
-            | Expr::ArrowMemberCall { .. }
-            | Expr::Comma(_, _)
-            | Expr::VaArg(_)
-            | Expr::StreamWrite { .. }
-            | Expr::VariantHolds { .. }
-            | Expr::VariantGet { .. } => "/* unsupported */".to_string(),
+            Expr::MemberPtr { class_name, member } => {
+                format!("&{}::{}", sanitize_cpp_ident(class_name), sanitize_cpp_ident(member))
+            }
+            Expr::ArrowMemberCall { object, member_fn, args } => {
+                let args: Vec<_> = args.iter().map(|arg| self.emit_call_arg(arg)).collect();
+                format!("(({})->*({}))({})", self.emit_expr(object), self.emit_expr(member_fn), args.join(", "))
+            }
+            Expr::Comma(left, right) => format!("({}, {})", self.emit_expr(left), self.emit_expr(right)),
+            // The IR retains only the type, not the source va_list expression.
+            Expr::VaArg(_) => "([] { static_assert(false, \"Cannot reconstruct va_arg without its va_list\"); }())".into(),
+            Expr::StreamWrite { stream, items } => {
+                let mut text = format!("({}", self.emit_expr(stream));
+                for item in items {
+                    let _ = write!(text, " << ({})", self.emit_expr(item));
+                }
+                text.push(')');
+                text
+            }
+            Expr::VariantHolds { ty, variant } => {
+                format!("std::holds_alternative<{}>({})", cpp_type(ty), self.emit_expr(variant))
+            }
+            Expr::VariantGet { ty, variant } => {
+                format!("std::get<{}>({})", cpp_type(ty), self.emit_expr(variant))
+            }
         }
     }
 
@@ -3429,6 +3454,7 @@ fn scan_stmts_needs(stmts: &[Stmt], needs: &mut HeaderNeeds) {
                 scan_stmts_needs(body, needs);
             }
             Stmt::Match { expr, arms } => {
+                needs.stdexcept = true;
                 scan_expr_needs(expr, needs);
                 for arm in arms {
                     if let Some(g) = &arm.guard {
@@ -3504,6 +3530,7 @@ fn scan_expr_needs(expr: &Expr, needs: &mut HeaderNeeds) {
             }
         }
         Expr::MatchExpr { expr, arms } => {
+            needs.stdexcept = true;
             scan_expr_needs(expr, needs);
             for arm in arms {
                 if let Some(g) = &arm.guard {
@@ -3657,7 +3684,26 @@ fn scan_expr_needs(expr: &Expr, needs: &mut HeaderNeeds) {
                 scan_expr_needs(a, needs);
             }
         }
-        Expr::Binary { left, right, .. } => {
+        Expr::VariantGet { ty, variant } | Expr::VariantHolds { ty, variant } => {
+            needs.variant = true;
+            scan_type_needs(ty, needs);
+            scan_expr_needs(variant, needs);
+        }
+        Expr::StreamWrite { stream, items } => {
+            needs.iostream = true;
+            scan_expr_needs(stream, needs);
+            for item in items {
+                scan_expr_needs(item, needs);
+            }
+        }
+        Expr::ArrowMemberCall { object, member_fn, args } => {
+            scan_expr_needs(object, needs);
+            scan_expr_needs(member_fn, needs);
+            for arg in args {
+                scan_expr_needs(arg, needs);
+            }
+        }
+        Expr::Binary { left, right, .. } | Expr::Comma(left, right) => {
             scan_expr_needs(left, needs);
             scan_expr_needs(right, needs);
         }

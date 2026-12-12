@@ -1044,6 +1044,7 @@ fn collect_idents_in_expr(expr: &Expr, out: &mut HashSet<String>) {
     }
 }
 
+#[derive(Clone)]
 struct RustGen<'a> {
     syms: &'a SymbolTable,
     poly_roots: &'a HashSet<String>,
@@ -2159,7 +2160,7 @@ impl<'a> RustGen<'a> {
                         out,
                         "{}return {};",
                         pad,
-                        self.emit_expr_with_expected(e, &ret_ty)
+                        self.emit_delimited(e, &ret_ty)
                     );
                 }
             }
@@ -2270,7 +2271,7 @@ impl<'a> RustGen<'a> {
                 let cond_str = if self.is_raw_ptr_expr(cond) {
                     format!("!{}.is_null()", self.emit_expr(cond))
                 } else {
-                    self.emit_expr(cond)
+                    self.emit_delimited(cond, &Type::Auto)
                 };
                 let _ = writeln!(out, "{}if {} {{", pad, cond_str);
                 for s in then_branch {
@@ -2826,10 +2827,24 @@ impl<'a> RustGen<'a> {
                 enum_name, variant, ..
             } => {
                 let vname = sanitize_rust_ident(variant);
-                if let Some(en) = enum_name {
+                let path = if let Some(en) = enum_name {
                     format!("{}::{}", sanitize_rust_ident(en), vname)
                 } else {
                     vname
+                };
+                match pat {
+                    Pattern::EnumVariant { bindings, .. } if !bindings.is_empty() => {
+                        let names: Vec<_> = bindings.iter().map(|b| sanitize_rust_ident(b)).collect();
+                        format!("{}({})", path, names.join(", "))
+                    }
+                    Pattern::StructVariant { fields, .. } => {
+                        let mut names: Vec<_> = fields.iter().map(|(field, alias)| {
+                            format!("{}: {}", sanitize_rust_ident(field), sanitize_rust_ident(alias))
+                        }).collect();
+                        names.push("..".into());
+                        format!("{} {{ {} }}", path, names.join(", "))
+                    }
+                    _ => path,
                 }
             }
         }
@@ -2860,6 +2875,15 @@ impl<'a> RustGen<'a> {
     }
 
     fn emit_expr_with_expected(&self, expr: &Expr, expected: &Type) -> String {
+        self.render_expr(expr, expected, true)
+    }
+
+    // The surrounding return, condition or argument already delimits the expression.
+    fn emit_delimited(&self, expr: &Expr, expected: &Type) -> String {
+        self.render_expr(expr, expected, false)
+    }
+
+    fn render_expr(&self, expr: &Expr, expected: &Type, nested: bool) -> String {
         // Implicit conversion: `Math::Num a = 4;` or `combine(c, 3)`
         if let Type::Named(sname) = expected {
             if let Some(inferred) = self.infer_expr_type(expr) {
@@ -2979,11 +3003,9 @@ impl<'a> RustGen<'a> {
                 }
                 if matches!(expr, Expr::SelfRef) {
                     let inner_ty = rust_type_with_poly(inner, self.poly_roots);
-                    return if *mutable {
-                        format!("(self as *mut {})", inner_ty)
-                    } else {
-                        format!("(self as *const {})", inner_ty)
-                    };
+                    let kind = if *mutable { "mut" } else { "const" };
+                    let cast = format!("self as *{} {}", kind, inner_ty);
+                    return if nested { format!("({})", cast) } else { cast };
                 }
                 if let Expr::Unary {
                     op: UnaryOp::Ref | UnaryOp::MutRef,
@@ -3280,7 +3302,7 @@ impl<'a> RustGen<'a> {
                 let mut a_strs = Vec::with_capacity(args.len());
                 for (i, a) in args.iter().enumerate() {
                     let exp = sig_opt.and_then(|s| s.params.get(i)).unwrap_or(&Type::Auto);
-                    a_strs.push(self.emit_expr_with_expected(a, exp));
+                    a_strs.push(self.emit_delimited(a, exp));
                 }
                 if let Some(sig) = sig_opt {
                     for idx in args.len()..sig.defaults.len() {
@@ -3402,7 +3424,11 @@ impl<'a> RustGen<'a> {
                         lhs_s = format!("({} as f32)", lhs_s);
                     }
                 }
-                format!("({} {} {})", lhs_s, op_str, rhs_s)
+                if nested {
+                    format!("({} {} {})", lhs_s, op_str, rhs_s)
+                } else {
+                    format!("{} {} {}", lhs_s, op_str, rhs_s)
+                }
             }
             Expr::Unary { op, operand } => match op {
                 UnaryOp::Neg => format!("(-{})", self.emit_expr(operand)),
@@ -3486,7 +3512,11 @@ impl<'a> RustGen<'a> {
                 let mut a_strs = Vec::with_capacity(fixed_len + 1);
                 for (i, a) in args[..fixed_len].iter().enumerate() {
                     let expected_p = param_tys.get(i).unwrap_or(&Type::Auto);
-                    let mut s = self.emit_expr_with_expected(a, expected_p);
+                    let mut s = if matches!(expected_p, Type::Ref { .. } | Type::RawPtr { .. }) {
+                        self.emit_expr_with_expected(a, expected_p)
+                    } else {
+                        self.emit_delimited(a, expected_p)
+                    };
                     if let Type::RawPtr { mutable, .. } = expected_p {
                         if matches!(self.infer_expr_type(a), Some(Type::Array(_, _))) {
                             s = if *mutable {
@@ -3616,7 +3646,7 @@ impl<'a> RustGen<'a> {
                 let idx_str = if self.expr_is_usize(index) {
                     self.emit_expr(index)
                 } else {
-                    format!("({} as usize)", self.emit_expr(index))
+                    format!("{} as usize", self.emit_expr(index))
                 };
                 format!("{}[{}]", obj_str, idx_str)
             }
@@ -3751,11 +3781,48 @@ impl<'a> RustGen<'a> {
             Expr::ErrExpr(e) => format!("Err({})", self.emit_expr(e)),
             Expr::Try(e) => format!("{}?", self.emit_expr(e)),
             Expr::BoxNew(e) => format!("Box::new({})", self.emit_expr(e)),
-            Expr::StructVariantLit { .. }
-            | Expr::MatchExpr { .. }
-            | Expr::IfExpr { .. }
-            | Expr::ArrayLit { .. } => "/* unsupported */".to_string(),
+            Expr::StructVariantLit { enum_name, variant, fields } => {
+                let fields: Vec<_> = fields.iter().map(|(name, value)| {
+                    format!("{}: {}", sanitize_rust_ident(name), self.emit_expr(value))
+                }).collect();
+                format!("{}::{} {{ {} }}", sanitize_rust_ident(enum_name),
+                        sanitize_rust_ident(variant), fields.join(", "))
+            }
+            Expr::MatchExpr { expr, arms } => {
+                let mut text = format!("match {} {{\n", self.emit_expr(expr));
+                for arm in arms {
+                    let _ = write!(text, "    {}", self.emit_pattern(&arm.pattern));
+                    if let Some(guard) = &arm.guard {
+                        let _ = write!(text, " if {}", self.emit_expr(guard));
+                    }
+                    let _ = writeln!(text, " => {},", self.emit_value_block(&arm.body));
+                }
+                text.push('}');
+                text
+            }
+            Expr::IfExpr { cond, then_branch, else_branch } => {
+                format!("if {} {} else {}", self.emit_expr(cond),
+                        self.emit_value_block(then_branch), self.emit_value_block(else_branch))
+            }
+            Expr::ArrayLit { elements, repeat } => {
+                if let Some((value, count)) = repeat {
+                    format!("[{}; {}]", self.emit_expr(value), count)
+                } else {
+                    let items: Vec<_> = elements.iter().map(|e| self.emit_expr(e)).collect();
+                    format!("[{}]", items.join(", "))
+                }
+            }
         }
+    }
+
+    fn emit_value_block(&self, body: &[Stmt]) -> String {
+        let mut scope = self.clone();
+        let mut text = String::from("{\n");
+        for stmt in body {
+            scope.emit_stmt(&mut text, stmt, 1);
+        }
+        text.push('}');
+        text
     }
 
     fn emit_std_call(&self, method: &str, args: &[Expr]) -> String {
@@ -3979,7 +4046,7 @@ impl<'a> RustGen<'a> {
         let mut a_strs: Vec<String> = Vec::with_capacity(args.len());
         for (i, a) in args.iter().enumerate() {
             let exp = sig_opt.and_then(|s| s.params.get(i)).unwrap_or(&Type::Auto);
-            a_strs.push(self.emit_expr_with_expected(a, exp));
+            a_strs.push(self.emit_delimited(a, exp));
         }
         if let Some(sig) = sig_opt {
             for idx in args.len()..sig.defaults.len() {
